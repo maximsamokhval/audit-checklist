@@ -110,7 +110,7 @@ import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
    - Алерти на деградацію latency по конкретних дисках, `Memory Grants Pending > 0`, зростання `idle in transaction`, неактивні слоти реплікації, помилки резервних копій та експорт метрики **`verified_rto_seconds`** після авто-відновлення.
    - Ідемпотентне керування конфігураціями інфраструктури (IaC): **Ansible** (Linux/PG/1С) і **PowerShell + `dbatools`** (Windows/MS SQL) замість ручних правок на хостах.
 2. **Оперативна діагностика DBA / SRE**:
-   - MS SQL: [`sp_WhoIsActive`](http://whoisactive.com/) + [First Responder Kit](https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit) + `Query Store`.
+   - MS SQL: [`sp_WhoIsActive`](https://whoisactive.com/) + [First Responder Kit](https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit) + `Query Store`.
    - PostgreSQL: `pg_stat_activity` + `pg_stat_statements` + `pg_blocking_pids()` + [`pgBadger`](https://github.com/darold/pgbadger).
 3. **Добірки шаблонів**:
    - [GitHub — MonotoringTA](https://github.com/MonotoringTA) — репозиторії та шаблони моніторингу 1С і СУБД.

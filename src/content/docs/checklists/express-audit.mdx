@@ -57,7 +57,7 @@ ps -eo pid,user,%cpu,%mem,rss:10,args | grep -E 'ragent|rmngr|rphost|ras' | grep
 
 echo "=== POSTGRESQL SUMMARY (за наявності прав sudo -u postgres) ==="
 sudo -u postgres psql -Atc "SELECT version();" 2>/dev/null
-sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datname)), age(datfrozenxid) AS xid_age FROM pg_database WHERE datistemplate = false ORDER BY pg_database_size(datname) DESC;" 2>/dev/null
+sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datname)), age(datfrozenxid) AS xid_age FROM pg_database ORDER BY xid_age DESC;" 2>/dev/null
 ```
 
 </TabItem>
@@ -105,7 +105,7 @@ sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datnam
       title: "У тестових і архівних копіях вимкнені регламентні завдання, обміни та розсилки",
       severity: "critical",
       detail: "Забуті фонові завдання в копіях конкурують за CPU/IOPS, завантажують пошту або створюють зайві блокування поверх інфраструктури.",
-      command: "# Linux / Bash:\nrac infobase info --cluster=<CLUSTER_UUID> --infobase=<TEST_IB_UUID> --infobase-user=<Admin> --infobase-pwd=<Pwd> | grep scheduled-jobs-deny\n# Windows / PowerShell:\nrac infobase info --cluster=<CLUSTER_UUID> --infobase=<TEST_IB_UUID> --infobase-user=<Admin> --infobase-pwd=<Pwd> | Select-String scheduled-jobs-deny",
+      command: "# Не передавайте пароль відкритим текстом у CLI (history); використайте змінну $IB_PWD:\n# Linux / Bash:\nrac infobase info --cluster=<CLUSTER_UUID> --infobase=<TEST_IB_UUID> --infobase-user=<Admin> --infobase-pwd=\"$IB_PWD\" | grep scheduled-jobs-deny\n# Windows / PowerShell:\nrac infobase info --cluster=<CLUSTER_UUID> --infobase=<TEST_IB_UUID> --infobase-user=<Admin> --infobase-pwd=\"$env:IB_PWD\" | Select-String scheduled-jobs-deny",
       norm: "scheduled-jobs-deny = on у всіх не-prod базах; тестові бази не на prod-кластері"
     },
     {
@@ -145,7 +145,7 @@ sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datnam
       title: "Перевірено звʼязність (1+ Гбіт/с, ≤ 1 хопа), втрати великих пакетів та відсутність Wi-Fi для товстих клієнтів",
       severity: "critical",
       detail: "УВАГА: команди перевірки великих пакетів на Windows і Linux відрізняються (на Linux прапорець -l означає preload-флуд!).",
-      command: "# Windows (100 пакетів по 50 КБ):\ntracert <IP_СУБД>\nping -n 100 -l 50000 <IP_СУБД>\n\n# Linux (без фрагментації по MTU):\ntracepath <IP_СУБД>\nping -c 100 -s 1400 -M do <IP_СУБД>",
+      command: "# Windows (без фрагментації, MTU 1500 = 1472 байти даних + 28 IP/ICMP):\ntracert <IP_СУБД>\nping -n 50 -f -l 1472 <IP_СУБД>\n\n# Linux (без фрагментації по MTU):\ntracepath <IP_СУБД>\nping -c 100 -s 1400 -M do <IP_СУБД>",
       norm: "0% втрат; 1 хоп між серверами без DPI/проксі; клієнти 1С на кабелі або TS/Web"
     },
     {
@@ -215,7 +215,7 @@ sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datnam
       title: "Налаштовано регламенти підрахунку підсумків, поділ ЖР по днях та контроль розміру srvinfo",
       severity: "recommended",
       detail: "Застарілі підсумки сповільнюють отримання залишків, а гігантський ЖР або NTFS-стиснення на каталозі кластера -d гальмують запис сеансів.",
-      command: "# Перевірити обсяг каталогу кластера (Windows PowerShell):\nGet-ChildItem \"D:\\srvinfo\" -Recurse -ErrorAction SilentlyContinue | Measure-Object Length -Sum",
+      command: "# УВАГА: на великому каталозі ЖР рекурсивний підрахунок може тривати довго; спершу перевірте вільне місце на томі (Get-Volume)\nGet-ChildItem \"D:\\srvinfo\" -Recurse -ErrorAction SilentlyContinue | Measure-Object Length -Sum",
       norm: "Регламенти виконуються регулярно (при довгих чергах — частіше, кожні 5–15 хв); ЖР по днях; без стиснення NTFS"
     },
     {
@@ -290,7 +290,7 @@ sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datnam
       title: "Перевірено білд/CU, Collation (Cyrillic_General_CI_AS), CHECKSUM, Auto Close = 0, xp_cmdshell = 0 та VLF",
       severity: "recommended",
       detail: "Auto Close скидає кеші при кожному виході сесій; CHECKSUM ловить пошкодження сторінок; > 100–200 VLF у .ldf уповільнює рестарт і бекапи; застарілі -T1117/-T1118 і priority boost у SQL 2016+ не використовуються.",
-      command: "SELECT SERVERPROPERTY('ProductVersion') AS Ver, SERVERPROPERTY('ProductUpdateLevel') AS CU, SERVERPROPERTY('Collation') AS Coll;\nSELECT name, page_verify_option_desc, is_auto_close_on, is_auto_update_stats_async_on FROM sys.databases WHERE database_id > 4;\nSELECT COUNT(*) AS vlf_count FROM sys.dm_db_log_info(DB_ID());",
+      command: "-- Спочатку виконайте USE [<ВашаБД_1С>]; щоб DB_ID() перевірив робочу БД, а не master!\nSELECT SERVERPROPERTY('ProductVersion') AS Ver, SERVERPROPERTY('ProductUpdateLevel') AS CU, SERVERPROPERTY('Collation') AS Coll;\nSELECT name, page_verify_option_desc, is_auto_close_on, is_auto_update_stats_async_on FROM sys.databases WHERE database_id > 4;\nSELECT COUNT(*) AS vlf_count FROM sys.dm_db_log_info(DB_ID());",
       norm: "PAGE_VERIFY = CHECKSUM; AutoClose = 0; Cyrillic_General_CI_AS; xp_cmdshell = 0; vlf_count < 100"
     },
     {
@@ -298,7 +298,7 @@ sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datnam
       title: "Перевірено вік останніх бекапів (FULL / LOG), дату DBCC CHECKDB, Query Store та ADR",
       severity: "critical",
       detail: "Навіть налаштований Agent Job може мовчки не виконуватись; перевіряйте msdb, тестуйте відновлення (3-2-1-1-0) і враховуйте ADR (SQL 2019+) + Query Store Hints для важких 1С-запитів.",
-      command: "SELECT database_name, [type], MAX(backup_finish_date) AS last_backup FROM msdb.dbo.backupset GROUP BY database_name, [type] ORDER BY database_name, [type];\nSELECT DB_NAME() AS db_name, DATABASEPROPERTYEX(DB_NAME(), 'LastGoodCheckDbTime') AS last_good_checkdb;",
+      command: "-- Переконайтесь, що контекст — робоча БД (USE [<ВашаБД_1С>];), інакше перевіриться master\nSELECT database_name, [type], MAX(backup_finish_date) AS last_backup FROM msdb.dbo.backupset GROUP BY database_name, [type] ORDER BY database_name, [type];\nSELECT DB_NAME() AS db_name, DATABASEPROPERTYEX(DB_NAME(), 'LastGoodCheckDbTime') AS last_good_checkdb;",
       norm: "Свіжі FULL/LOG за RPO; CHECKDB < 7–14 днів; верифікований restore (RTO)"
     }
   ]}

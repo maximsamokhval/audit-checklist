@@ -1,35 +1,52 @@
 ---
 interface Props {
 	reportTitle?: string;
+	hideScopes?: boolean;
 }
 
-const { reportTitle = 'Звіт за результатами аудиту' } = Astro.props;
+const { reportTitle = 'Звіт за результатами аудиту', hideScopes = false } = Astro.props;
 ---
 
-<div class="audit-report-bar not-content" data-audit-report-bar data-report-title={reportTitle}>
-	<div>
+<div
+	class="audit-report-bar not-content"
+	data-audit-report-bar
+	data-report-title={reportTitle}
+	data-hide-scopes={hideScopes ? 'true' : 'false'}
+>
+	<div class="audit-report-bar__info">
 		<div class="audit-report-bar__summary" data-report-summary>Підрахунок пунктів...</div>
-		<div class="audit-report-bar__sub">
-			Єдиний експорт паспорта системи та релевантних чеклістів у Markdown (українською мовою)
+		<div class="audit-report-bar__sub" data-report-subtitle>
+			Єдиний експорт паспорта системи та релевантних чеклістів у Markdown
 		</div>
-		<div class="audit-report-bar__scopes">
-			<div class="audit-scope-group" role="group" aria-label="Фільтр ОС у звіті">
-				<span>ОС:</span>
-				<button type="button" class="audit-scope-btn" data-scope-kind="os" data-scope-val="all" aria-pressed="true">Усі</button>
-				<button type="button" class="audit-scope-btn" data-scope-kind="os" data-scope-val="win" aria-pressed="false">Windows</button>
-				<button type="button" class="audit-scope-btn" data-scope-kind="os" data-scope-val="linux" aria-pressed="false">Linux</button>
-			</div>
-			<div class="audit-scope-group" role="group" aria-label="Фільтр СУБД у звіті">
-				<span>СУБД:</span>
-				<button type="button" class="audit-scope-btn" data-scope-kind="db" data-scope-val="all" aria-pressed="true">Усі</button>
-				<button type="button" class="audit-scope-btn" data-scope-kind="db" data-scope-val="mssql" aria-pressed="false">MS SQL</button>
-				<button type="button" class="audit-scope-btn" data-scope-kind="db" data-scope-val="pg" aria-pressed="false">PostgreSQL</button>
-			</div>
+		{
+			!hideScopes && (
+				<div class="audit-report-bar__scopes">
+					<div class="audit-scope-group" role="group" aria-label="Фільтр ОС у звіті">
+						<span>ОС:</span>
+						<button type="button" class="audit-scope-btn" data-scope-kind="os" data-scope-val="all" aria-pressed="true">Усі</button>
+						<button type="button" class="audit-scope-btn" data-scope-kind="os" data-scope-val="win" aria-pressed="false">Windows</button>
+						<button type="button" class="audit-scope-btn" data-scope-kind="os" data-scope-val="linux" aria-pressed="false">Linux</button>
+					</div>
+					<div class="audit-scope-group" role="group" aria-label="Фільтр СУБД у звіті">
+						<span>СУБД:</span>
+						<button type="button" class="audit-scope-btn" data-scope-kind="db" data-scope-val="all" aria-pressed="true">Усі</button>
+						<button type="button" class="audit-scope-btn" data-scope-kind="db" data-scope-val="mssql" aria-pressed="false">MS SQL</button>
+						<button type="button" class="audit-scope-btn" data-scope-kind="db" data-scope-val="pg" aria-pressed="false">PostgreSQL</button>
+					</div>
+				</div>
+			)
+		}
+		<div class="audit-report-bar__scope-warn" data-report-scope-warn hidden></div>
+		<div class="audit-report-bar__privacy-row">
+			<label class="audit-report-bar__anonymize">
+				<input type="checkbox" data-report-anonymize checked />
+				<span>Знеособити експорт (IP, хости, URI, інстанси)</span>
+			</label>
+			<label class="audit-report-bar__anonymize">
+				<input type="checkbox" data-report-no-persist />
+				<span>Чужий ПК (без кешу браузера)</span>
+			</label>
 		</div>
-		<label class="audit-report-bar__anonymize">
-			<input type="checkbox" data-report-anonymize checked />
-			<span>Знеособити експорт (приховати Клієнта, IP та хости)</span>
-		</label>
 	</div>
 	<div class="audit-checklist__actions">
 		<button type="button" class="audit-checklist__btn audit-checklist__btn--primary" data-report-copy-all>
@@ -41,6 +58,9 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 		<button type="button" class="audit-checklist__btn" data-report-download>
 			Завантажити .md
 		</button>
+		<button type="button" class="audit-checklist__btn" data-report-clear-all title="Видалити всі збережені аудити з localStorage">
+			Очистити кеш
+		</button>
 	</div>
 	<div class="audit-report-bar__hint">
 		Потрібен Second Opinion? Переконайтесь у знеособленні й надішліть <code>.md</code> у Telegram (<a href="https://t.me/i_samokhval" target="_blank" rel="noopener noreferrer">@i_samokhval</a>) або <a href="https://www.linkedin.com/in/maximsamokhval/" target="_blank" rel="noopener noreferrer">LinkedIn</a>.
@@ -48,22 +68,19 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 </div>
 
 <script>
+	import {
+		clearAllAuditStorage,
+		escapeMdCell,
+		normalizeStatus,
+		readAnonymizePreference,
+		readNoPersistPreference,
+		sanitizeConfidential,
+	} from '../utils/sanitize';
+	import { copyToClipboard, handleArmedAction, setTempButtonLabel } from '../utils/audit-dom';
+
 	interface ScopeState {
 		os: string;
 		db: string;
-	}
-
-	function escapeMdCell(value: string): string {
-		return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
-	}
-
-	function sanitizeConfidential(value: string, anonymize: boolean): string {
-		if (!anonymize || !value) return value;
-		return value
-			.replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?::\d{1,5})?\b/g, '[IP-приховано]')
-			.replace(/\\\\[A-Za-z0-9_.-]+(?:\\[^\s\\]+)*/g, '[UNC-приховано]')
-			.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[Email-приховано]')
-			.replace(/\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|internal|corp|lan|intranet|loc|home|domain)\b/gi, '[Хост-приховано]');
 	}
 
 	function formatLocalTimestamp(): string {
@@ -91,24 +108,19 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 		return true;
 	}
 
-	function getScopedChecklists(scope: ScopeState): HTMLElement[] {
-		return Array.from(document.querySelectorAll<HTMLElement>('[data-audit-checklist]')).filter((el) =>
-			matchesScope(el.dataset.stackTag, scope),
-		);
-	}
-
 	function collectPageReport(
 		reportTitle: string,
 		onlyIssues: boolean,
 		scope: ScopeState,
 		anonymize: boolean,
+		hideScopes: boolean,
 	): string {
 		const lines: string[] = [
 			`# ${reportTitle}`,
 			'',
 			`- **Дата перевірки:** ${formatLocalTimestamp()}`,
-			`- **Обраний стек:** ОС = \`${scope.os}\`, СУБД = \`${scope.db}\``,
-			`- **Конфіденційність:** ${anonymize ? 'знеособлено (Клієнт/Хост приховано)' : 'повні ідентифікатори'}`,
+			...(!hideScopes ? [`- **Обраний стек:** ОС = \`${scope.os}\`, СУБД = \`${scope.db}\``] : []),
+			`- **Конфіденційність:** ${anonymize ? 'знеособлено (Клієнт/IP/Хости приховано)' : 'повні ідентифікатори'}`,
 			`- **Сторінка методики:** ${window.location.href}`,
 			'',
 		];
@@ -137,22 +149,29 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 			}
 		}
 
-		const checklists = getScopedChecklists(scope);
+		const allChecklists = Array.from(document.querySelectorAll<HTMLElement>('[data-audit-checklist]'));
+		const checklists = hideScopes
+			? allChecklists
+			: allChecklists.filter((el) => matchesScope(el.dataset.stackTag, scope));
+
 		let total = 0;
 		let okCount = 0;
 		let failCount = 0;
 		let critFailCount = 0;
 		let naCount = 0;
+		let pendingCriticalCount = 0;
 
 		checklists.forEach((list) => {
 			list.querySelectorAll<HTMLElement>('[data-item-id]').forEach((row) => {
 				total += 1;
-				const status = row.dataset.status ?? 'pending';
+				const status = normalizeStatus(row.dataset.status);
 				if (status === 'ok') okCount += 1;
-				if (status === 'na') naCount += 1;
-				if (status === 'fail') {
+				else if (status === 'na') naCount += 1;
+				else if (status === 'fail') {
 					failCount += 1;
 					if (row.dataset.severity === 'critical') critFailCount += 1;
+				} else if (row.dataset.severity === 'critical') {
+					pendingCriticalCount += 1;
 				}
 			});
 		});
@@ -161,54 +180,60 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 		lines.push(
 			'## Зведення',
 			'',
-			`- **Усього пунктів (за обраним стеком):** ${total}`,
-			`- **OK:** ${okCount} | **Проблеми:** ${failCount} (критичних: ${critFailCount}) | **N/A:** ${naCount} | **Не перевірено:** ${pendingCount}`,
+			`- **Усього пунктів${hideScopes ? '' : ' (за обраним стеком)'}:** ${total}`,
+			`- **OK:** ${okCount} | **Проблеми:** ${failCount} (критичних: ${critFailCount}) | **N/A:** ${naCount} | **Не перевірено:** ${pendingCount} (критичних неперевірених: ${pendingCriticalCount})`,
 			'',
 		);
 
-		checklists.forEach((list) => {
-			const sectionTitle =
-				list.querySelector<HTMLElement>('.audit-checklist__title')?.textContent?.trim() ?? 'Розділ';
-			const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-item-id]'));
-			const filteredRows = onlyIssues
-				? rows.filter(
-						(row) =>
-							row.dataset.status === 'fail' ||
-							(row.dataset.status === 'pending' && row.dataset.severity === 'critical'),
-					)
-				: rows;
+		if (onlyIssues && failCount === 0) {
+			lines.push(
+				'## Зафіксовані проблеми',
+				'',
+				`Явно позначених проблем (\`Проблема\`) наразі **0**. Неперевірених критичних пунктів: **${pendingCriticalCount}**.`,
+				'',
+			);
+		} else {
+			checklists.forEach((list) => {
+				const sectionTitle =
+					list.querySelector<HTMLElement>('.audit-checklist__title')?.textContent?.trim() ?? 'Розділ';
+				const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-item-id]'));
+				const filteredRows = onlyIssues
+					? rows.filter((row) => normalizeStatus(row.dataset.status) === 'fail')
+					: rows;
 
-			if (filteredRows.length === 0) return;
+				if (filteredRows.length === 0) return;
 
-			lines.push(`## ${sectionTitle}`, '');
-			filteredRows.forEach((row) => {
-				const status = row.dataset.status ?? 'pending';
-				const title = row.dataset.title ?? '';
-				const severity = row.dataset.severity === 'critical' ? 'Критично' : 'Важливо';
-				const norm = row.dataset.norm ? ` *(Норма: ${row.dataset.norm})*` : '';
-				const rawNote = row.querySelector<HTMLInputElement>('[data-note-input]')?.value.trim().replace(/\r?\n/g, ' ') ?? '';
-				const note = sanitizeConfidential(rawNote, anonymize);
-				const noteText = note ? ` — **Факт:** ${note}` : '';
-				const mark = status === 'ok' ? 'x' : status === 'na' ? '-' : ' ';
-				const statusLabel =
-					status === 'ok'
-						? 'OK'
-						: status === 'fail'
-							? 'ПРОБЛЕМА'
-							: status === 'na'
-								? 'N/A'
-								: 'Не перевірено';
-				lines.push(`- [${mark}] **[${statusLabel} | ${severity}]** ${title}${norm}${noteText}`);
+				lines.push(`## ${sectionTitle}`, '');
+				filteredRows.forEach((row) => {
+					const status = normalizeStatus(row.dataset.status);
+					const title = row.dataset.title ?? '';
+					const severity = row.dataset.severity === 'critical' ? 'Критично' : 'Важливо';
+					const norm = row.dataset.norm ? ` *(Норма: ${row.dataset.norm})*` : '';
+					const rawNote =
+						row.querySelector<HTMLInputElement>('[data-note-input]')?.value.trim().replace(/\r?\n/g, ' ') ?? '';
+					const note = sanitizeConfidential(rawNote, anonymize);
+					const noteText = note ? ` — **Факт:** ${note}` : '';
+					const mark = status === 'ok' ? 'x' : status === 'na' ? '-' : ' ';
+					const statusLabel =
+						status === 'ok'
+							? 'OK'
+							: status === 'fail'
+								? 'ПРОБЛЕМА'
+								: status === 'na'
+									? 'N/A'
+									: 'Не перевірено';
+					lines.push(`- [${mark}] **[${statusLabel} | ${severity}]** ${title}${norm}${noteText}`);
+				});
+				lines.push('');
 			});
-			lines.push('');
-		});
+		}
 
 		lines.push(
 			'---',
 			'',
 			anonymize
-				? '*Сформовано в [CoreAudit](https://maximsamokhval.github.io/audit-checklist/) (ідентифікатор Клієнта/Хоста знеособлено). Потрібен Second Opinion? Надішліть цей `.md` у Telegram: [@i_samokhval](https://t.me/i_samokhval).*'
-				: '*Сформовано в [CoreAudit](https://maximsamokhval.github.io/audit-checklist/). Потрібен Second Opinion? Переконайтесь у знеособленні перед надсиланням у Telegram: [@i_samokhval](https://t.me/i_samokhval).*',
+				? '*Сформовано в [CoreAudit](https://maximsamokhval.github.io/audit-checklist/) (ідентифікатори знеособлено). Потрібен Second Opinion? Надішліть `.md` у Telegram: [@i_samokhval](https://t.me/i_samokhval).*'
+				: '*Сформовано в [CoreAudit](https://maximsamokhval.github.io/audit-checklist/). Переконайтесь у знеособленні перед надсиланням у Telegram: [@i_samokhval](https://t.me/i_samokhval).*',
 		);
 
 		return lines.join('\n');
@@ -226,43 +251,77 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 	function initAuditReportBars() {
 		const scopeStorageKey = `audit-report-scope:${window.location.pathname}`;
 		const anonymizeStorageKey = 'audit-report-anonymize';
+		const noPersistStorageKey = 'audit-no-persist';
+
 		let savedScope: ScopeState = { os: 'all', db: 'all' };
-		let savedAnonymize = true;
-		try {
-			const raw = localStorage.getItem(scopeStorageKey);
-			if (raw) {
-				const parsed = JSON.parse(raw) as Partial<ScopeState>;
-				savedScope = { os: parsed.os ?? 'all', db: parsed.db ?? 'all' };
+		const savedAnonymize = readAnonymizePreference(anonymizeStorageKey);
+		const noPersist = readNoPersistPreference(noPersistStorageKey);
+
+		if (!noPersist) {
+			try {
+				const raw = localStorage.getItem(scopeStorageKey);
+				if (raw) {
+					const parsed = JSON.parse(raw) as Partial<ScopeState>;
+					savedScope = { os: parsed.os ?? 'all', db: parsed.db ?? 'all' };
+				}
+			} catch {
+				savedScope = { os: 'all', db: 'all' };
 			}
-			const rawAnon = localStorage.getItem(anonymizeStorageKey);
-			if (rawAnon === 'false') savedAnonymize = false;
-		} catch {
-			savedScope = { os: 'all', db: 'all' };
-			savedAnonymize = true;
 		}
 
 		document.querySelectorAll<HTMLElement>('[data-audit-report-bar]').forEach((bar) => {
 			if (bar.dataset.initialized === 'true') return;
 			bar.dataset.initialized = 'true';
 
+			const hideScopes = bar.dataset.hideScopes === 'true';
 			const scope: ScopeState = { ...savedScope };
 			let anonymize = savedAnonymize;
+
 			const summaryEl = bar.querySelector<HTMLElement>('[data-report-summary]');
+			const subtitleEl = bar.querySelector<HTMLElement>('[data-report-subtitle]');
+			const scopeWarnEl = bar.querySelector<HTMLElement>('[data-report-scope-warn]');
 			const anonymizeInput = bar.querySelector<HTMLInputElement>('[data-report-anonymize]');
+			const noPersistInput = bar.querySelector<HTMLInputElement>('[data-report-no-persist]');
 			const copyAllBtn = bar.querySelector<HTMLButtonElement>('[data-report-copy-all]');
 			const copyIssuesBtn = bar.querySelector<HTMLButtonElement>('[data-report-copy-issues]');
 			const downloadBtn = bar.querySelector<HTMLButtonElement>('[data-report-download]');
+			const clearAllBtn = bar.querySelector<HTMLButtonElement>('[data-report-clear-all]');
 			const scopeBtns = Array.from(bar.querySelectorAll<HTMLButtonElement>('[data-scope-kind]'));
 			const reportTitle = bar.dataset.reportTitle ?? 'Звіт аудиту';
+
+			if (subtitleEl) {
+				const hasPassport = Boolean(document.querySelector('[data-audit-passport]'));
+				subtitleEl.textContent = hasPassport
+					? 'Єдиний експорт паспорта системи та релевантних чеклістів у Markdown'
+					: 'Експорт контрольних пунктів цієї сторінки у Markdown';
+			}
 
 			if (anonymizeInput) {
 				anonymizeInput.checked = anonymize;
 				anonymizeInput.addEventListener('change', () => {
 					anonymize = anonymizeInput.checked;
+					if (!readNoPersistPreference(noPersistStorageKey)) {
+						try {
+							localStorage.setItem(anonymizeStorageKey, anonymize ? 'true' : 'false');
+						} catch {
+							// Ignore storage errors.
+						}
+					}
+				});
+			}
+
+			if (noPersistInput) {
+				noPersistInput.checked = noPersist;
+				noPersistInput.addEventListener('change', () => {
 					try {
-						localStorage.setItem(anonymizeStorageKey, anonymize ? 'true' : 'false');
+						if (noPersistInput.checked) {
+							sessionStorage.setItem(noPersistStorageKey, 'true');
+							clearAllAuditStorage();
+						} else {
+							sessionStorage.removeItem(noPersistStorageKey);
+						}
 					} catch {
-						// Ignore storage errors.
+						// Ignore storage restrictions.
 					}
 				});
 			}
@@ -276,16 +335,28 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 			};
 
 			const updateSummary = () => {
+				if (!bar.isConnected) {
+					barUpdaters.delete(updateSummary);
+					return;
+				}
 				let total = 0;
 				let okCount = 0;
 				let failCount = 0;
 				let critFailCount = 0;
 				let naCount = 0;
+				let excludedCount = 0;
 
-				getScopedChecklists(scope).forEach((list) => {
-					list.querySelectorAll<HTMLElement>('[data-item-id]').forEach((row) => {
+				document.querySelectorAll<HTMLElement>('[data-audit-checklist]').forEach((list) => {
+					const included = hideScopes || matchesScope(list.dataset.stackTag, scope);
+					list.dataset.scopeExcluded = included ? 'false' : 'true';
+					const listRows = list.querySelectorAll<HTMLElement>('[data-item-id]');
+					if (!included) {
+						excludedCount += listRows.length;
+						return;
+					}
+					listRows.forEach((row) => {
 						total += 1;
-						const status = row.dataset.status ?? 'pending';
+						const status = normalizeStatus(row.dataset.status);
 						if (status === 'ok') okCount += 1;
 						else if (status === 'na') naCount += 1;
 						else if (status === 'fail') {
@@ -298,6 +369,16 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 				if (summaryEl) {
 					summaryEl.textContent = `Усього: ${total} • OK: ${okCount} • Проблем: ${failCount} (критичних: ${critFailCount}) • N/A: ${naCount}`;
 				}
+
+				if (scopeWarnEl) {
+					if (!hideScopes && excludedCount > 0 && (scope.os !== 'all' || scope.db !== 'all')) {
+						scopeWarnEl.hidden = false;
+						scopeWarnEl.textContent = `Фільтр виключає ${excludedCount} п. інших стеків (зокрема на сусідніх вкладках) із підрахунку та експорту.`;
+					} else {
+						scopeWarnEl.hidden = true;
+						scopeWarnEl.textContent = '';
+					}
+				}
 			};
 
 			scopeBtns.forEach((btn) => {
@@ -305,10 +386,12 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 					const kind = btn.dataset.scopeKind as keyof ScopeState;
 					const val = btn.dataset.scopeVal ?? 'all';
 					scope[kind] = val;
-					try {
-						localStorage.setItem(scopeStorageKey, JSON.stringify(scope));
-					} catch {
-						// Ignore storage errors.
+					if (!readNoPersistPreference(noPersistStorageKey)) {
+						try {
+							localStorage.setItem(scopeStorageKey, JSON.stringify(scope));
+						} catch {
+							// Ignore storage errors.
+						}
 					}
 					syncScopeButtons();
 					updateSummary();
@@ -317,26 +400,18 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 
 			const copyWithFeedback = async (btn: HTMLButtonElement | null, onlyIssues: boolean) => {
 				if (!btn) return;
-				const prev = btn.textContent;
-				try {
-					const shouldAnonymize = anonymizeInput ? anonymizeInput.checked : anonymize;
-					await navigator.clipboard.writeText(
-						collectPageReport(reportTitle, onlyIssues, scope, shouldAnonymize),
-					);
-					btn.textContent = 'Скопійовано!';
-					setTimeout(() => {
-						btn.textContent = prev;
-					}, 1800);
-				} catch {
-					btn.textContent = 'Помилка буфера';
-				}
+				const shouldAnonymize = anonymizeInput ? anonymizeInput.checked : anonymize;
+				const text = collectPageReport(reportTitle, onlyIssues, scope, shouldAnonymize, hideScopes);
+				const ok = await copyToClipboard(text);
+				setTempButtonLabel(btn, ok ? 'Скопійовано!' : 'Помилка буфера', ok ? 1800 : 2500);
 			};
 
 			copyAllBtn?.addEventListener('click', () => copyWithFeedback(copyAllBtn, false));
 			copyIssuesBtn?.addEventListener('click', () => copyWithFeedback(copyIssuesBtn, true));
+
 			downloadBtn?.addEventListener('click', () => {
 				const shouldAnonymize = anonymizeInput ? anonymizeInput.checked : anonymize;
-				const md = collectPageReport(reportTitle, false, scope, shouldAnonymize);
+				const md = collectPageReport(reportTitle, false, scope, shouldAnonymize, hideScopes);
 				const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
 				const url = URL.createObjectURL(blob);
 				const a = document.createElement('a');
@@ -344,8 +419,18 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 				const pad = (n: number) => String(n).padStart(2, '0');
 				const now = new Date();
 				a.download = `audit-report-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.md`;
+				document.body.appendChild(a);
 				a.click();
-				URL.revokeObjectURL(url);
+				a.remove();
+				window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+			});
+
+			clearAllBtn?.addEventListener('click', () => {
+				handleArmedAction(clearAllBtn, 'Точно очистити все?', () => {
+					clearAllAuditStorage();
+					document.dispatchEvent(new CustomEvent('audit:clear-all'));
+					setTempButtonLabel(clearAllBtn, 'Кеш очищено', 1600);
+				});
 			});
 
 			barUpdaters.add(updateSummary);

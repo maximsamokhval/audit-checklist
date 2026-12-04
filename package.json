@@ -6,7 +6,8 @@
     "dev": "astro dev",
     "start": "astro dev",
     "build": "astro build",
-    "check": "node scripts/check-links.mjs",
+    "test": "node --test tests/sanitize.test.ts",
+    "check": "node --test tests/sanitize.test.ts && node scripts/check-links.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },

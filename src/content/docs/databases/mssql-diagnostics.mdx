@@ -136,6 +136,7 @@ ORDER BY [Average IO] DESC;
         OR (a.[type] = 2 AND a.container_id = p.partition_id)
     GROUP BY p.[object_id], p.index_id, p.partition_number, p.[rows]
 )
+-- Виконуйте у контексті робочої БД (USE [<ВашаБД_1С>];)
 SELECT TOP (30)
     s.name AS schema_name,
     t.name AS table_name,
@@ -158,6 +159,7 @@ ORDER BY total_mb DESC;
 ```sql
 -- Примітка: range_scan_count рахує як проблемні Table/Index Scan, так і здорові діапазонні Index Seek (BETWEEN у регістрах 1С).
 -- Високий показник є приводом відкрити план конкретного запиту й перевірити фактичний оператор (Scan vs Seek).
+-- Виконуйте у контексті робочої БД (USE [<ВашаБД_1С>];)
 SELECT TOP (30)
     o.name AS [Table_Name],
     x.name AS [Index_Name],
@@ -261,7 +263,7 @@ SELECT name,
 FROM sys.databases
 WHERE database_id > 4;
 
--- 3. Кількість VLF у журналі транзакцій поточної БД (SQL 2016 SP2+; норма < 50–100)
+-- 3. Кількість VLF у журналі транзакцій поточної БД (USE [<ВашаБД_1С>]; SQL 2016 SP2+; норма < 50–100)
 SELECT COUNT(*) AS vlf_count,
        SUM(CASE WHEN vlf_active = 1 THEN 1 ELSE 0 END) AS active_vlfs,
        CAST(SUM(vlf_size_mb) AS DECIMAL(12, 2)) AS total_log_mb
@@ -325,7 +327,8 @@ ORDER BY [Physical_Reads] DESC;
   <summary>Дорогі в обслуговуванні індекси поточної БД (багато записів/оновлень і мало читань)</summary>
 
 ```sql
--- Індекси, які гальмують INSERT/UPDATE/DELETE у документах 1С, але рідко допомагають SELECT
+-- Індекси поточної БД (виконуйте USE [<ВашаБД_1С>];), які гальмують INSERT/UPDATE/DELETE, але рідко допомагають SELECT
+-- Виконуйте у контексті робочої БД (USE [<ВашаБД_1С>];)
 SELECT TOP (30)
     OBJECT_NAME(s.[object_id]) AS [Table Name],
     i.name AS [Index Name],
@@ -521,9 +524,10 @@ WITH BufferByAU AS (
         allocation_unit_id,
         COUNT(*) AS page_count
     FROM sys.dm_os_buffer_descriptors WITH (NOLOCK)
-    WHERE database_id = DB_ID()
+    WHERE database_id = DB_ID() -- Обовʼязково перемкніться на робочу БД: USE [<ВашаБД_1С>]!
     GROUP BY allocation_unit_id
 )
+-- Виконуйте у контексті робочої БД (USE [<ВашаБД_1С>];)
 SELECT TOP (30)
     OBJECT_NAME(p.[object_id]) AS [Object Name],
     p.index_id,
@@ -637,8 +641,8 @@ INNER JOIN (
 
 ## Джерела
 
-- [ИТС — Высокая загрузка CPU на сервере MS SQL](https://its.1c.ru/db/metod8dev#content:5861:hdoc)
+- [Microsoft Learn — SQL Server Performance Tuning & Indexing](https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitor-and-tune-for-performance)
 - [Red9 — SQL Server Database Health Check Checklist](https://red9.com/blog/sql-server-database-health-check-checklist/)
-- [sp_WhoIsActive — Adam Machanic](http://whoisactive.com/)
+- [sp_WhoIsActive — Adam Machanic](https://whoisactive.com/)
 - [SQLskills — Довідник очікувань CXPACKET](https://www.sqlskills.com/help/waits/cxpacket/)
 - [Microsoft Learn — Troubleshoot out of memory issues](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-issues)

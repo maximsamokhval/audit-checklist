@@ -22,15 +22,20 @@ hero:
     - text: Аварійний triage (Runbooks)
       link: /audit-checklist/checklists/incident-triage/
       variant: secondary
-    - text: "English: SA & DB SRE"
-      link: /audit-checklist/en/
-      variant: minimal
-      icon: right-arrow
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-## Навігація шарами інфраструктури
+<div class="hero-strip not-content">
+  <span><strong>Автор:</strong> Максим Самохвал · Solution Architect &amp; DB/SRE Lead</span>
+  <span class="hero-strip__links">
+    <a href="/audit-checklist/en/">English: SA &amp; DB SRE →</a>
+    <a href="/audit-checklist/cases/">Знеособлені кейси</a>
+    <a href="/audit-checklist/about/">Second Opinion</a>
+  </span>
+</div>
+
+## Експрес-аудит, інциденти та SRE
 
 <CardGrid>
   <LinkCard
@@ -39,10 +44,25 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
     href="/audit-checklist/checklists/express-audit/"
   />
   <LinkCard
+    title="Аварійний triage (Runbooks)"
+    description="Покрокові алгоритми порятунку при падінні rphost, Error 701 OOM, lock-штормах, переповненні WAL і деградації дисків."
+    href="/audit-checklist/checklists/incident-triage/"
+  />
+  <LinkCard
     title="Чекліст вводу в продакшен"
     description="Повне приймання нових серверів: Windows, Linux, кластер 1С, MS SQL Server, PostgreSQL та моніторинг."
     href="/audit-checklist/checklists/production-readiness/"
   />
+  <LinkCard
+    title="SRE: метрики, SLO та HA/DR"
+    description="Порогові лічильники Windows/Linux/MS SQL/PG/rac, SLI/SLO й Error Budget, Always On AG, Patroni, PgBouncer і PITR."
+    href="/audit-checklist/monitoring/ha-and-dr/"
+  />
+</CardGrid>
+
+## Технічні довідники за стеком
+
+<CardGrid>
   <LinkCard
     title="1С: кластер, код, запити й RLS"
     description="Параметри rphost, CLI rac, ліцензії ПРОФ/КОРП, правила запитів, антипатерни транзакцій і SDBL-пастка стека."
@@ -50,7 +70,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
   />
   <LinkCard
     title="ОС: Windows та Linux"
-    description="Живлення, 64 KB NTFS, мережа TCP/AFD, ping/hrping, ProcDump, sysctl, HugePages, MALLOC_ARENA_MAX, fio та systemd-coredump."
+    description="Живлення, 64 KB NTFS, мережа TCP/AFD, ping -f -l 1472, ProcDump, sysctl, HugePages, MALLOC_ARENA_MAX, fio та coredump."
     href="/audit-checklist/os/windows/"
   />
   <LinkCard
@@ -63,34 +83,29 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
     description="Тюнінг postgresql.conf під 1С (max_locks_per_transaction, jit=off, autovacuum), pg_stat_statements, bloat і pg_blocking_pids."
     href="/audit-checklist/databases/postgresql-setup/"
   />
+</CardGrid>
+
+## Журнали, архітектура, кейси та English
+
+<CardGrid>
   <LinkCard
-    title="Технологічний журнал"
+    title="Технологічний журнал (ЖР / logcfg.xml)"
     description="Готові шаблони logcfg.xml для MS SQL і PostgreSQL, дампи, звʼязка dbpid з СУБД і тривалість транзакцій за ЖР."
     href="/audit-checklist/tech-journal/configs/"
   />
   <LinkCard
-    title="SRE: метрики, SLO та HA/DR"
-    description="Порогові лічильники Windows/Linux/MS SQL/PG/rac, SLI/SLO й Error Budget, Always On AG, Patroni, PgBouncer і PITR."
-    href="/audit-checklist/monitoring/ha-and-dr/"
-  />
-  <LinkCard
-    title="Архітектура рішень (ATAM / COBIT 5 / Medallion)"
-    description="Оцінка компромісів (ATAM), Medallion-консолідація даних, асинхронні інтеграції (AMQP/API) та CI/CD quality gates."
+    title="Архітектура рішень (ATAM / COBIT 5 / Outbox)"
+    description="Матриця ATAM, ADR, Medallion-схема, Outbox + AMQP DLX-повторення та CI/CD quality gates."
     href="/audit-checklist/architecture/solution-and-governance/"
   />
   <LinkCard
     title="Знеособлені кейси продакшену"
-    description="Реальні сценарії Error 701 OOM, хмарного IOPS throttling, каскадів rphost/ЖР, розвʼязки ERP та CI/CD."
+    description="Практичні сценарії Error 701 OOM, хмарного IOPS throttling, каскадів rphost/ЖР, розвʼязки ERP та CI/CD."
     href="/audit-checklist/cases/"
   />
   <LinkCard
-    title="Про автора та Second Opinion"
-    description="15+ років досвіду Solution Architect & DB/SRE Lead, замовлення незалежного аудиту й прямі контакти."
-    href="/audit-checklist/about/"
-  />
-  <LinkCard
-    title="English Overview: Solution Architecture & DB SRE"
-    description="Vendor-neutral executive summary for global CTOs, VPs of Engineering, and platform teams."
+    title="English & Second Opinion"
+    description="Runnable T-SQL/PG triage scripts in English (/en/), executive track record, and independent NDA-safe reviews (/about/)."
     href="/audit-checklist/en/"
   />
 </CardGrid>

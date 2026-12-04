@@ -193,10 +193,10 @@ logman start live_1c_counter
   ```cmd
   tracert <IP_сервера_СУБД>
   ```
-- **Перевірте втрати на великих пакетах** (стандартний 32-байтний `ping` приховує проблеми MTU, фрагментації та активного обладнання):
+- **Перевірте втрати на нефрагментованих MTU-пакетах** (стандартний 32-байтний `ping` приховує проблеми MTU та активного обладнання; `-l 1472 -f` дає рівно 1500 байтів з IP/ICMP заголовком без примусової фрагментації):
   ```cmd
-  :: Лише для Windows! (На Linux -l позначає preload-флуд)
-  ping -n 100 -l 50000 <IP_сервера_1С_або_СУБД>
+  :: Лише для Windows! (На Linux -l позначає preload-флуд; там використовуйте -s 1400 -M do)
+  ping -n 50 -f -l 1472 <IP_сервера_1С_або_СУБД>
   ```
 - **Кореляція обривів із ТЖ за точним часом**: за потреби глибокої трасировки використайте сторонню утиліту `hrping` (від cFos, не входить у Windows чи Sysinternals) із **обмеженням числа пакетів** або ротацією на окремому томі:
   ```cmd
@@ -227,6 +227,6 @@ procdump.exe -accepteula -ma -e -t <PID_rphost> D:\Dumps\
 
 ## Джерела
 
-- [ИТС — Настройка ОС и серверов 1С](https://its.1c.ru/db/metod8dev/content/5899/hdoc)
+- [Microsoft Learn — Performance Tuning Guidelines for Windows Server](https://learn.microsoft.com/en-us/windows-server/administration/performance-tuning/)
 - [Red9 — Best practices for storage and antivirus on SQL Server](https://red9.com/blog/best-practices-for-storage-on-sql-server/)
 - [Microsoft Sysinternals — ProcDump](https://learn.microsoft.com/en-us/sysinternals/downloads/procdump)

@@ -45,6 +45,9 @@ const fields = [
 </div>
 
 <script>
+	import { readNoPersistPreference } from '../utils/sanitize';
+	import { handleArmedAction, setTempButtonLabel } from '../utils/audit-dom';
+
 	function initAuditPassports() {
 		document.querySelectorAll<HTMLElement>('[data-audit-passport]').forEach((container) => {
 			if (container.dataset.initialized === 'true') return;
@@ -55,32 +58,43 @@ const fields = [
 			const resetBtn = container.querySelector<HTMLButtonElement>('[data-passport-reset]');
 
 			let saved: Record<string, string> = {};
-			try {
-				const raw = localStorage.getItem(key);
-				if (raw) saved = JSON.parse(raw) as Record<string, string>;
-			} catch {
-				saved = {};
+			if (!readNoPersistPreference()) {
+				try {
+					const raw = localStorage.getItem(key);
+					if (raw) saved = JSON.parse(raw) as Record<string, string>;
+				} catch {
+					saved = {};
+				}
 			}
+
+			const persistPassport = () => {
+				if (readNoPersistPreference()) return;
+				const next: Record<string, string> = {};
+				inputs.forEach((item) => {
+					const k = item.dataset.passportField;
+					if (k && item.value.trim()) next[k] = item.value.trim();
+				});
+				try {
+					if (Object.keys(next).length > 0) {
+						localStorage.setItem(key, JSON.stringify(next));
+					} else {
+						localStorage.removeItem(key);
+					}
+				} catch {
+					// Ignore storage errors.
+				}
+			};
 
 			inputs.forEach((input) => {
 				const fieldKey = input.dataset.passportField;
 				if (fieldKey && saved[fieldKey]) input.value = saved[fieldKey];
 				input.addEventListener('input', () => {
-					const next: Record<string, string> = {};
-					inputs.forEach((item) => {
-						const k = item.dataset.passportField;
-						if (k && item.value.trim()) next[k] = item.value.trim();
-					});
-					try {
-						localStorage.setItem(key, JSON.stringify(next));
-					} catch {
-						// Ignore storage errors.
-					}
+					persistPassport();
 					document.dispatchEvent(new CustomEvent('audit-checklist:change'));
 				});
 			});
 
-			resetBtn?.addEventListener('click', () => {
+			const clearPassport = () => {
 				inputs.forEach((input) => {
 					input.value = '';
 				});
@@ -90,6 +104,20 @@ const fields = [
 					// Ignore storage errors.
 				}
 				document.dispatchEvent(new CustomEvent('audit-checklist:change'));
+			};
+
+			resetBtn?.addEventListener('click', () => {
+				handleArmedAction(resetBtn, 'Підтвердити?', () => {
+					clearPassport();
+					setTempButtonLabel(resetBtn, 'Очищено', 1400);
+				});
+			});
+
+			document.addEventListener('audit:clear-all', () => {
+				if (!container.isConnected) return;
+				inputs.forEach((input) => {
+					input.value = '';
+				});
 			});
 		});
 	}

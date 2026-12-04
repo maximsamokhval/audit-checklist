@@ -1,6 +1,6 @@
 ---
 title: "English: Solution Architecture & DB SRE"
-description: "Executive engineering profile of Maksym Samokhval — Enterprise Solution Architecture, MS SQL & PostgreSQL SRE, Cloud FinOps, IOPS Forensics, COBIT 5, ATAM, CI/CD, and Medallion Data Architecture."
+description: "Maksym Samokhval — Enterprise Solution Architect & Database/SRE Lead. Runnable MS SQL & PostgreSQL forensics, Cloud Disk FinOps, Medallion Data Architecture, AMQP Outbox, ATAM/COBIT 5."
 head:
   - tag: title
     content: "Maksym Samokhval — Enterprise Solution Architecture & DB SRE | CoreAudit"
@@ -19,7 +19,7 @@ head:
   - tag: meta
     attrs:
       property: og:description
-      content: "15+ yrs in Enterprise IT: Enterprise Solution Architecture (Medallion, AMQP/Python, Azure, COBIT 5, ATAM) and MS SQL / PostgreSQL SRE & Cloud FinOps."
+      content: "15+ yrs in Enterprise IT: Enterprise Solution Architecture (Medallion, Python/AMQP, COBIT 5, ATAM) & MS SQL / PostgreSQL Reliability Engineering."
   - tag: meta
     attrs:
       property: og:image
@@ -35,25 +35,119 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"Person","name":"Maksym Samokhval","alternateName":"Максим Самохвал","jobTitle":"Enterprise Solution Architect & Database / SRE Lead","url":"https://maximsamokhval.github.io/audit-checklist/en/","sameAs":["https://www.linkedin.com/in/maximsamokhval/","https://github.com/maximsamokhval","https://t.me/i_samokhval","https://www.youtube.com/@maxim.samokhval"],"knowsAbout":["Enterprise Solution Architecture","Database Reliability Engineering","Microsoft SQL Server","PostgreSQL","Azure Cloud FinOps","Medallion Data Architecture","COBIT 5","ATAM","CI/CD","AMQP Integration"]}'
+    content: '{"@context":"https://schema.org","@type":"Person","name":"Maksym Samokhval","alternateName":"Максим Самохвал","jobTitle":"Enterprise Solution Architect & Database / SRE Lead","url":"https://maximsamokhval.github.io/audit-checklist/en/","email":"mailto:maxim.samokhval@gmail.com","sameAs":["https://www.linkedin.com/in/maximsamokhval/","https://github.com/maximsamokhval","https://t.me/i_samokhval"],"knowsAbout":["Enterprise Solution Architecture","Database Reliability Engineering","Microsoft SQL Server","PostgreSQL","Cloud Storage & RAM Right-Sizing","Medallion Data Architecture","COBIT 5","ATAM","CI/CD","AMQP Outbox Integration"]}'
 ---
 
 import { Image } from 'astro:assets';
-import { Card, CardGrid, LinkCard, Aside } from '@astrojs/starlight/components';
+import { Card, CardGrid, LinkCard, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 import authorPhoto from '../../../assets/images/author-samokhval.jpg';
 
 <div class="author-card">
   <Image src={authorPhoto} width={192} height={192} alt="Maksym Samokhval" class="author-card__avatar" />
   <div class="author-card__meta">
     <p class="author-card__name">Maksym Samokhval</p>
-    <p class="author-card__role">Enterprise Solution Architect &amp; Database / SRE Lead</p>
+    <p class="author-card__role">Enterprise Solution Architect &amp; Database / SRE Lead (15+ Years)</p>
     <p class="author-card__bio">
-      <strong>15+ years in Enterprise IT:</strong> BA &rarr; QA &amp; Load Testing &rarr; Head of Support &rarr; Head of R&amp;D (COBIT 5, ATAM) &rarr; Solution Architect &amp; Database/SRE Lead. Delivering resilient highload data platforms, distributed integrations (Python, AMQP, Azure), Medallion data architecture, and database-agnostic production reliability.
+      Progression across the full enterprise lifecycle: Business Analyst &rarr; QA &amp; Load Testing Lead &rarr; Head of Support &rarr; Head of R&amp;D (COBIT 5, ATAM) &rarr; Solution Architect &amp; Database/SRE Lead. Hands-on focus: multi-ERP &amp; event-driven integrations (<strong>Python / AMQP / Outbox / Azure</strong>), <strong>Medallion</strong> financial consolidation, and highload <strong>MS SQL Server &amp; PostgreSQL</strong> reliability.
     </p>
   </div>
 </div>
 
-**CoreAudit** is an open, vendor-neutral field standard for production diagnostics, infrastructure hardening, and incident triage. While the interactive checklists and runbooks on this site are written in Ukrainian for engineering teams operating highload ERP and database clusters, the underlying **SRE methodology, architectural governance, and database internals** apply globally across enterprise stacks.
+**CoreAudit** is an open, vendor-neutral engineering playbook for production diagnostics, infrastructure hardening, and database reliability. While the full multi-page interactive toolkit is authored in Ukrainian for regional engineering teams, the **runnable SQL triage scripts, storage forensics, and architectural governance standards below are production-ready in English.**
+
+---
+
+## Live Proof: Production DB Triage Scripts (Read-Only)
+
+Use these exact diagnostic queries before touching server restarts or buying expensive hardware upgrades:
+
+<Tabs>
+<TabItem label="MS SQL: Error 701 & Memory Clerks">
+
+```sql
+-- 1. Distinguish OS starvation vs internal SQL memory clerk bloat (Error 701 / 17300 / 28709)
+SELECT
+    total_physical_memory_kb / 1024 AS os_total_ram_mb,
+    available_physical_memory_kb / 1024 AS os_avail_ram_mb,
+    system_memory_state_desc
+FROM sys.dm_os_sys_memory;
+
+SELECT
+    physical_memory_in_use_kb / 1024 AS sql_in_use_mb,
+    process_physical_memory_low,
+    process_virtual_memory_low
+FROM sys.dm_os_process_memory;
+
+-- 2. Top memory clerks (spot CACHESTORE_SQLCP prepared-plan spikes & InUse pages)
+SELECT TOP (10)
+    [type] AS memory_clerk,
+    SUM(pages_kb) / 1024 AS size_mb
+FROM sys.dm_os_memory_clerks
+GROUP BY [type]
+ORDER BY size_mb DESC;
+
+-- 3. Inspect real cache entry size (avoids INT 2GB cap in sys.dm_exec_cached_plans)
+SELECT
+    cacheobjtype,
+    in_use_count = SUM(CASE WHEN pages_in_use_kb > 0 THEN 1 ELSE 0 END),
+    SUM(pages_kb) / 1024 AS total_mb,
+    SUM(pages_in_use_kb) / 1024 AS pinned_in_use_mb
+FROM sys.dm_os_memory_cache_entries
+WHERE [type] = N'CACHESTORE_SQLCP'
+GROUP BY cacheobjtype
+ORDER BY total_mb DESC;
+```
+
+</TabItem>
+<TabItem label="PostgreSQL: Locks, Idle TX & Standby-Safe WAL">
+
+```sql
+-- 1. Active lock chains & long-running idle-in-transaction blockers
+SELECT
+    a.pid,
+    a.usename,
+    a.state,
+    now() - a.xact_start AS xact_age,
+    pg_blocking_pids(a.pid) AS blocked_by,
+    a.wait_event_type,
+    a.wait_event,
+    LEFT(a.query, 120) AS query_sample
+FROM pg_stat_activity AS a
+WHERE a.state <> 'idle'
+   OR cardinality(pg_blocking_pids(a.pid)) > 0
+ORDER BY xact_age DESC NULLS LAST
+LIMIT 20;
+
+-- 2. Standby-safe replication slot retention check (never crashes on read replica)
+SELECT
+    slot_name,
+    active,
+    pg_size_pretty(
+        pg_wal_lsn_diff(
+            CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END,
+            restart_lsn
+        )
+    ) AS retained_wal
+FROM pg_replication_slots;
+
+-- 3. XID wraparound & top bloated tables across ALL DBs (including template0)
+SELECT datname, age(datfrozenxid) AS xid_age FROM pg_database ORDER BY xid_age DESC;
+```
+
+</TabItem>
+<TabItem label="Cloud Disk IOPS vs OS Latency Check">
+
+```powershell
+# Windows: separate real storage stalls from CPU headroom on EACH volume (never _Total only)
+Get-Counter '\LogicalDisk(*)\Avg. Disk sec/Read','\LogicalDisk(*)\Avg. Disk sec/Write','\LogicalDisk(*)\Current Disk Queue Length' -SampleInterval 2 -MaxSamples 5
+
+# Non-destructive 8KB 75% read / 25% write OLTP baseline (DiskSpd on target data drive)
+# Compare measured IOPS & MB/s against your cloud disk SKU sustained & burst quota!
+.\diskspd.exe -b8K -d30 -o4 -t4 -r -w25 -Sh -L -c5G D:\TempTest\oltp_io.dat
+```
+
+</TabItem>
+</Tabs>
 
 ---
 
@@ -61,60 +155,66 @@ import authorPhoto from '../../../assets/images/author-samokhval.jpg';
 
 <CardGrid>
   <Card title="Enterprise Solution Architecture" icon="rocket">
-    End-to-end system design across distributed services and ERP cores: asynchronous messaging (`AMQP`), `Python` integration workers, `Azure` cloud services, and **Medallion (Bronze / Silver / Gold)** analytical data pipelines built for auditability and scale.
+    Decoupling brittle synchronous monoliths: transactional <strong>Outbox + Python/AMQP</strong> workers, idempotency guarantees, <code>DLX</code>/<code>DLQ</code> retry queues, and <strong>Medallion (Bronze / Silver / Gold)</strong> multi-entity data consolidation with end-to-end financial auditability.
   </Card>
   <Card title="MS SQL Server Internals & OOM Triage" icon="seti:db">
-    Deep memory forensics (`Memory Clerks`, `Buffer Pool`, `PLE`, `LOB_DATA`), `LPIM` &amp; `IFI` hardening, `MAXDOP`/`CTFP`, `RCSI` concurrency tuning, `TempDB` allocation contention relief, Query Store plan regression control, and `Always On AG` / `FCI` resilience.
+    Deep memory forensics (<code>Memory Clerks</code>, <code>PLE</code>, <code>InUsePages</code>), <code>LPIM</code> &amp; <code>IFI</code> hardening, <code>MAXDOP</code>/<code>CTFP</code>, <code>RCSI</code> tuning, <code>TempDB</code> contention relief, Query Store hints, and <code>Always On AG</code> / <code>FCI</code> failover verification.
   </Card>
   <Card title="PostgreSQL Reliability & Patroni/PgBouncer" icon="setting">
-    High-availability topologies via `Patroni` + consensus quorum, WAL exhaustion guardrails (`max_slot_wal_keep_size`), `PgBouncer` pooling discipline (`session` vs `transaction` modes), `pg_stat_statements`, `autovacuum` / bloat / XID wraparound triage, and tested PITR runbooks.
+    High-availability clusters via <code>Patroni</code> + consensus quorum, WAL retention guardrails (<code>max_slot_wal_keep_size</code>), <code>PgBouncer</code> pooling discipline, <code>pg_stat_statements</code>, autovacuum cost/scale tuning, and verified <code>pgBackRest</code> PITR drills.
   </Card>
-  <Card title="Cloud FinOps & Disk IOPS Forensics" icon="magnifier">
-    Separating real storage bottlenecks (`fio`, `iostat`, PerfMon disk latency) from artificial cloud throttling and over-provisioned compute. Right-sizing VMs, RAM tiers, Linux `sysctl` / `HugePages` / `MALLOC_ARENA_MAX`, and Windows 64 KB NTFS / TCP stacks to cut spend while improving p95/p99 latency.
+  <Card title="IOPS Forensics & Cloud/RAM Right-Sizing" icon="magnifier">
+    Separating cloud storage burst throttling from genuine compute shortages. Aligning VM RAM/IOPS SKUs, Linux <code>sysctl</code> / <code>HugePages</code> / <code>MALLOC_ARENA_MAX</code>, and Windows NTFS 64 KB / TCP stacks to stop paying for idle vCPUs while fixing p95 latency.
   </Card>
 </CardGrid>
 
 ---
 
-## Governance, Delivery & Architecture Practice
+## Engagement Formats & Contact
 
-- **COBIT 5 & ATAM Architectural Reviews**: Systematic evaluation of quality attributes (availability, throughput, recoverability, security) and explicit trade-off analysis before committing to costly infrastructure or refactoring decisions.
-- **CI/CD & Production Readiness Gates**: Standardizing release hygiene, schema migration discipline, repeatable environment provisioning, and automated smoke/load verification prior to production cutover.
-- **Medallion Data Architecture & Event-Driven Integrations**: Decoupling transactional OLTP workloads from analytical reporting via immutable ingestion (Bronze), conformed cleansing (Silver), and business-ready marts (Gold) orchestrated over reliable `Python` + `AMQP` + `Azure` pipelines.
-- **SLI / SLO & Blameless Incident Triage**: Moving teams from reactive firefighting to measurable Error Budgets, structured root-cause postmortems, and actionable runbooks.
+<div class="b2b-grid not-content">
+  <div class="b2b-card">
+    <h3>1. NDA-Safe Telemetry Second Opinion (48h)</h3>
+    <p>Sanitized review of DMV/PG diagnostics, storage IOPS traces, or target integration architecture before a major go-live or refactoring.</p>
+  </div>
+  <div class="b2b-card">
+    <h3>2. Read-Only Production DB Health Audit (5 Days)</h3>
+    <p>Structured inspection across OS, storage latency, cluster concurrency, MS SQL / PostgreSQL configuration, backup/PITR recoverability, and prioritized fixes.</p>
+  </div>
+  <div class="b2b-card">
+    <h3>3. ATAM / Architecture &amp; Retainer Advisory</h3>
+    <p>Quality-attribute trade-off reviews (ATAM), Medallion analytics boundaries, COBIT 5 change governance, and CI/CD release gates for multi-team organizations.</p>
+  </div>
+</div>
 
----
-
-## Request an Audit / Second Opinion
-
-<Aside type="tip" title="NDA-Safe Independent Review">
-  Need a crisp second opinion on an unstable production database, recurring OOM/blocking incident, cloud IOPS bill, or target architecture? You can run the anonymized <a href="/audit-checklist/checklists/express-audit/">Express Audit</a> (built-in client/host redaction enabled by default) or share sanitized architecture notes directly.
-</Aside>
-
-- **Direct Contact (Telegram):** [@i_samokhval](https://t.me/i_samokhval)
+- **Business Email:** [maxim.samokhval@gmail.com](mailto:maxim.samokhval@gmail.com)
 - **LinkedIn:** [linkedin.com/in/maximsamokhval](https://www.linkedin.com/in/maximsamokhval/)
-- **Telegram Channel (Architecture, DB & SRE notes):** [Join Channel](https://t.me/+ZDmy_3OgSfswMDJi)
-- **GitHub Repository:** [maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
+- **Direct Telegram:** [@i_samokhval](https://t.me/i_samokhval)
+- **GitHub Source:** [maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
+
+<Aside type="note" title="Full Interactive Documentation (Ukrainian)">
+  The remaining sections linked below contain interactive <code>localStorage</code> checklists, client-hostname redaction tools, and step-by-step runbooks written in <strong>Ukrainian</strong> for local infrastructure and 1C/ERP teams.
+</Aside>
 
 <CardGrid>
   <LinkCard
-    title="Interactive Express Audit (UA)"
-    description="30-minute end-to-end production checklist with anonymized Markdown export."
+    title="Interactive Express Audit (UK)"
+    description="30-minute cross-layer production checklist with built-in Markdown export & redaction (in Ukrainian)."
     href="/audit-checklist/checklists/express-audit/"
   />
   <LinkCard
-    title="Solution Architecture, ATAM & COBIT 5 (UA)"
-    description="Quality-attribute reviews, Medallion financial consolidation & governance."
+    title="Solution Architecture, ATAM & COBIT 5 (UK)"
+    description="ATAM sensitivity matrix, ADR-001, Medallion diagram & RACI governance (in Ukrainian)."
     href="/audit-checklist/architecture/solution-and-governance/"
   />
   <LinkCard
-    title="Async Integrations & CI/CD Gates (UA)"
-    description="Python/AMQP decoupling, idempotency, DLQ, SonarQube & release pipelines."
+    title="Outbox, AMQP & CI/CD Gates (UK)"
+    description="SQL Outbox patterns, DLX retries, Nginx /hs/ config & staging sanitization (in Ukrainian)."
     href="/audit-checklist/architecture/integrations-and-cicd/"
   />
   <LinkCard
-    title="Anonymized Production Cases (UA)"
-    description="MS SQL Error 701 OOM, Azure/Cloud IOPS throttling, ERP cascades & Medallion breakdowns."
+    title="Anonymized Incident Cases (UK)"
+    description="Field notes on Error 701 OOM, cloud IOPS shaping, rphost cascades & Medallion (in Ukrainian)."
     href="/audit-checklist/cases/"
   />
 </CardGrid>

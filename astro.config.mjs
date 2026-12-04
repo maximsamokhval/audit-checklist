@@ -26,8 +26,8 @@ export default defineConfig({
 		starlight({
 			title: 'CoreAudit: 1С · СУБД',
 			logo: {
-				src: './src/assets/images/author-avatar-nav.webp',
-				alt: 'Максим Самохвал',
+				src: './src/assets/coreaudit-mark.svg',
+				alt: 'CoreAudit: 1С · СУБД',
 			},
 			head: [
 				{
@@ -96,6 +96,7 @@ export default defineConfig({
 				{ label: 'Початок', slug: 'index' },
 				{
 					label: 'Чеклісти та розслідування',
+					collapsed: true,
 					items: [
 						{ label: 'Експрес-аудит сервера', slug: 'checklists/express-audit' },
 						{ label: 'Ввід у продакшен', slug: 'checklists/production-readiness' },
@@ -104,6 +105,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Операційна система',
+					collapsed: true,
 					items: [
 						{ label: 'Windows Server', slug: 'os/windows' },
 						{ label: 'Linux (1С та PostgreSQL)', slug: 'os/linux' },
@@ -111,6 +113,7 @@ export default defineConfig({
 				},
 				{
 					label: '1С:Підприємство',
+					collapsed: true,
 					items: [
 						{ label: 'Кластер, rac та служби', slug: 'platform-1c/cluster-and-services' },
 						{ label: 'Код, запити та RLS', slug: 'platform-1c/code-and-query-audit' },
@@ -119,6 +122,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Бази даних',
+					collapsed: true,
 					items: [
 						{ label: 'MS SQL: Налаштування', slug: 'databases/mssql-setup' },
 						{ label: 'MS SQL: Діагностика і памʼять', slug: 'databases/mssql-diagnostics' },
@@ -128,6 +132,7 @@ export default defineConfig({
 				},
 				{
 					label: 'Технологічний журнал',
+					collapsed: true,
 					items: [
 						{ label: 'Шаблони logcfg.xml', slug: 'tech-journal/configs' },
 						{ label: 'Аналіз і звʼязка з СУБД', slug: 'tech-journal/analysis' },
@@ -136,6 +141,7 @@ export default defineConfig({
 				},
 				{
 					label: 'SRE, HA/DR та моніторинг',
+					collapsed: true,
 					items: [
 						{ label: 'Метрики, SLO та інструменти', slug: 'monitoring/metrics-and-tools' },
 						{ label: 'HA, Failover та DR (PITR)', slug: 'monitoring/ha-and-dr' },
@@ -143,13 +149,14 @@ export default defineConfig({
 				},
 				{
 					label: 'Архітектура та кейси',
+					collapsed: true,
 					items: [
 						{ label: 'Архітектура рішень, ATAM і COBIT 5', slug: 'architecture/solution-and-governance' },
 						{ label: 'Інтеграції (AMQP/API) та CI/CD', slug: 'architecture/integrations-and-cicd' },
 						{ label: 'Знеособлені кейси продакшену', slug: 'cases' },
 					],
 				},
-				{ label: 'Про сайт', slug: 'about' },
+				{ label: 'Про автора та Second Opinion', slug: 'about' },
 				{ label: 'EN: DB SRE & Architecture', slug: 'en' },
 			],
 		}),

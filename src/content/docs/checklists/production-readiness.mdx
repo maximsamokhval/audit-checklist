@@ -279,7 +279,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
       severity: "critical",
       detail: "Окрім параметрів vacuum, рекомендуються auto_explain (поріг >= 5s із log_buffers), pg_repack для безпростойного зняття bloat та amcheck.",
       command: "SHOW autovacuum;\nSHOW autovacuum_vacuum_cost_limit;\nSHOW autovacuum_vacuum_scale_factor;",
-      norm: "autovacuum = on; жодного cost_limit = 1; регламент REINDEX CONCURRENTLY / pg_repack"
+      norm: "autovacuum = on; effective cost_limit >= 200 (NVMe 1000–2000; при -1 береться vacuum_cost_limit); жодного cost_limit = 1"
     },
     {
       id: "prod-pg-ha-pool",
@@ -339,7 +339,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 
 ## Першоджерела методик
 
-- [ИТС — Настройка ОС и серверов 1С для высоконагруженных систем](https://its.1c.ru/db/metod8dev/content/5899/hdoc)
-- [ИТС — Параметры кластера серверов 1С (5815)](https://its.1c.ru/db/metod8dev/content/5815/hdoc)
+- [Microsoft Learn — SQL Server Best Practices & Configuration](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-configuration-options-sql-server)
+- [PostgreSQL Official Documentation — Server Configuration](https://www.postgresql.org/docs/current/runtime-config.html)
 - [Red9 — SQL Server Installation Checklist](https://red9.com/blog/sql-server-installation-checklist/)
 - [Brent Ozar — Configure SQL Server Alerts (16–25, 823/824/825)](https://www.brentozar.com/blitz/configure-sql-server-alerts/)

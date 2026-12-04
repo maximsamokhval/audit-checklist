@@ -325,7 +325,7 @@ ORDER BY a.severity, a.message_id;
   - Якщо при інциденті виконувався позаплановий перерахунок статистики (`UPDATE STATISTICS ... WITH FULLSCAN`), для скидання застарілих планів використовуйте точкове `DBCC FREEPROCCACHE(<plan_handle>);` або очищення кеша конкретної БД (`ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;`) замість глобального `DBCC FREEPROCCACHE`.
 - **Модель відновлення (`FULL` vs `SIMPLE`), пресайзинг, VLF та `Shrink`**:
   - Швидкість запису в лог транзакцій для звичайних OLTP-операцій 1С в `FULL` і `SIMPLE` практично однакова (різниця є лише для `BULK`-операцій). У **`SIMPLE`** лог працює як кільцевий буфер, а в **`FULL`** записи тримаються до наступного **`BACKUP LOG`** (`FULL`-бекап бази **не обрізає** `.ldf`!).
-  - Початковий розмір `.ldf` задавайте із запасом на максимальну серію змін між запусками `BACKUP LOG`, а авторост ставте фіксованим (`256–1024 МБ`), щоб уникнути надмірної фрагментації **VLF** (у нормі `< 50–100` VLF, перевірка в SQL 2016 SP2+ — `SELECT COUNT(*) FROM sys.dm_db_log_info(DB_ID());`).
+  - Початковий розмір `.ldf` задавайте із запасом на максимальну серію змін між запусками `BACKUP LOG`, а авторост ставте фіксованим (`256–1024 МБ`), щоб уникнути надмірної фрагментації **VLF** (у нормі `< 50–100` VLF, перевірка в SQL 2016 SP2+ після `USE [<ВашаБД_1С>];` — `SELECT COUNT(*) FROM sys.dm_db_log_info(DB_ID());`).
   - Для тестових, архівних баз та **бази ЦУП** ставте **`SIMPLE`**.
   - Після переведення prod-бази з `SIMPLE` у `FULL` одразу зніміть `FULL` (або `DIFF`) бекап для старту ланцюжка та запустіть регулярне завдання **`BACKUP LOG`**.
   - Залишайте **`Auto Shrink = False`**; при аварійному розростанні `.ldf` спочатку виконайте `BACKUP LOG` (у `FULL`), і лише потім разовий точковий `DBCC SHRINKFILE`.
@@ -412,9 +412,8 @@ diskspd -b8K -d180 -Sh -L -o32 -t6 -r -w25 -c15G -v D:\TempBench\IO1.dat D:\Temp
 
 ## Джерела
 
-- [ИТС — Настройки Microsoft SQL Server для работы с 1С](https://its.1c.ru/db/metod8dev/content/5904/hdoc)
-- [ИТС — Регламентные операции на уровне СУБД MS SQL](https://its.1c.ru/db/metod8dev/content/5837/hdoc)
-- [Habr — Чек-лист по настройке инфраструктуры 1С + MS SQL (особенно в облаках)](https://habr.com/ru/articles/538848/)
+- [Microsoft Learn — SQL Server Transaction Log Architecture and Management](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-log-architecture-and-management-guide)
+- [Microsoft Learn — Configure Server Configuration Options (MAXDOP, Memory)](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-configuration-options-sql-server)
 - [Red9 — SQL Server Installation Checklist](https://red9.com/blog/sql-server-installation-checklist/)
 - [Red9 — SQL Server Database Health Check Checklist](https://red9.com/blog/sql-server-database-health-check-checklist/)
 - [Microsoft Learn — Server-Level & Database-Level Roles](https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles?view=sql-server-ver16)

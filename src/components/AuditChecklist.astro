@@ -119,21 +119,34 @@ const { storageKey, title = 'Чекліст перевірки', stackTag = 'com
 </div>
 
 <script>
-	type ItemStatus = 'pending' | 'ok' | 'fail' | 'na';
+	import {
+		type AuditItemStatus,
+		normalizeStatus,
+		readAnonymizePreference,
+		readNoPersistPreference,
+		sanitizeConfidential,
+	} from '../utils/sanitize';
+	import { copyToClipboard, handleArmedAction, setTempButtonLabel } from '../utils/audit-dom';
 
 	interface StoredItemState {
-		status: ItemStatus;
+		status: AuditItemStatus;
 		note?: string;
 	}
 
-	function formatChecklistLine(row: HTMLElement): string {
-		const status = (row.dataset.status as ItemStatus | undefined) ?? 'pending';
+	function resolveAnonymizeFlag(): boolean {
+		const barCheckbox = document.querySelector<HTMLInputElement>('[data-report-anonymize]');
+		return barCheckbox ? barCheckbox.checked : readAnonymizePreference();
+	}
+
+	function formatChecklistLine(row: HTMLElement, anonymize: boolean): string {
+		const status = normalizeStatus(row.dataset.status);
 		const title = row.dataset.title ?? '';
 		const severity = row.dataset.severity === 'critical' ? 'Критично' : 'Важливо';
 		const norm = row.dataset.norm ? ` *(Норма: ${row.dataset.norm})*` : '';
 		const noteInput = row.querySelector<HTMLInputElement>('[data-note-input]');
 		const rawNote = noteInput?.value.trim().replace(/\r?\n/g, ' ') ?? '';
-		const note = rawNote ? ` — **Факт:** ${rawNote}` : '';
+		const sanitizedNote = sanitizeConfidential(rawNote, anonymize);
+		const note = sanitizedNote ? ` — **Факт:** ${sanitizedNote}` : '';
 
 		const mark = status === 'ok' ? 'x' : status === 'na' ? '-' : ' ';
 		const statusLabel =
@@ -165,11 +178,13 @@ const { storageKey, title = 'Чекліст перевірки', stackTag = 'com
 				container.querySelector<HTMLElement>('.audit-checklist__title')?.textContent?.trim() ?? 'Чекліст';
 
 			let savedState: Record<string, StoredItemState | boolean> = {};
-			try {
-				const raw = localStorage.getItem(storageKey);
-				if (raw) savedState = JSON.parse(raw) as Record<string, StoredItemState | boolean>;
-			} catch {
-				savedState = {};
+			if (!readNoPersistPreference()) {
+				try {
+					const raw = localStorage.getItem(storageKey);
+					if (raw) savedState = JSON.parse(raw) as Record<string, StoredItemState | boolean>;
+				} catch {
+					savedState = {};
+				}
 			}
 
 			const syncUI = () => {
@@ -177,7 +192,7 @@ const { storageKey, title = 'Чекліст перевірки', stackTag = 'com
 				let failCount = 0;
 
 				rows.forEach((row) => {
-					const status = (row.dataset.status as ItemStatus | undefined) ?? 'pending';
+					const status = normalizeStatus(row.dataset.status);
 					if (status !== 'pending') reviewedCount += 1;
 					if (status === 'fail') failCount += 1;
 
@@ -201,17 +216,22 @@ const { storageKey, title = 'Чекліст перевірки', stackTag = 'com
 			};
 
 			const persist = () => {
+				if (readNoPersistPreference()) return;
 				const nextState: Record<string, StoredItemState> = {};
 				rows.forEach((row) => {
 					const id = row.dataset.itemId;
-					const status = (row.dataset.status as ItemStatus | undefined) ?? 'pending';
+					const status = normalizeStatus(row.dataset.status);
 					const note = row.querySelector<HTMLInputElement>('[data-note-input]')?.value.trim() ?? '';
 					if (id && (status !== 'pending' || note)) {
 						nextState[id] = note ? { status, note } : { status };
 					}
 				});
 				try {
-					localStorage.setItem(storageKey, JSON.stringify(nextState));
+					if (Object.keys(nextState).length > 0) {
+						localStorage.setItem(storageKey, JSON.stringify(nextState));
+					} else {
+						localStorage.removeItem(storageKey);
+					}
 				} catch {
 					// Ignore storage quota errors in restricted browsing contexts.
 				}
@@ -225,13 +245,13 @@ const { storageKey, title = 'Чекліст перевірки', stackTag = 'com
 				if (rawSaved === true) {
 					row.dataset.status = 'ok';
 				} else if (rawSaved && typeof rawSaved === 'object') {
-					row.dataset.status = rawSaved.status ?? 'pending';
+					row.dataset.status = normalizeStatus(rawSaved.status);
 					if (noteInput && rawSaved.note) noteInput.value = rawSaved.note;
 				}
 
 				row.querySelectorAll<HTMLButtonElement>('[data-set-status]').forEach((btn) => {
 					btn.addEventListener('click', () => {
-						const targetStatus = (btn.dataset.setStatus as ItemStatus | undefined) ?? 'ok';
+						const targetStatus = normalizeStatus(btn.dataset.setStatus);
 						row.dataset.status = row.dataset.status === targetStatus ? 'pending' : targetStatus;
 						persist();
 						syncUI();
@@ -246,53 +266,59 @@ const { storageKey, title = 'Чекліст перевірки', stackTag = 'com
 				const cmdCopyBtn = row.querySelector<HTMLButtonElement>('[data-copy-cmd]');
 				const cmdText = row.querySelector<HTMLElement>('.audit-checklist__cmd code')?.textContent ?? '';
 				cmdCopyBtn?.addEventListener('click', async () => {
-					try {
-						await navigator.clipboard.writeText(cmdText);
-						cmdCopyBtn.textContent = 'Готово!';
-						setTimeout(() => {
-							cmdCopyBtn.textContent = 'Копіювати';
-						}, 1400);
-					} catch {
-						cmdCopyBtn.textContent = 'Помилка';
-					}
+					const ok = await copyToClipboard(cmdText);
+					setTempButtonLabel(cmdCopyBtn, ok ? 'Готово!' : 'Помилка', ok ? 1400 : 2500);
 				});
 			});
 
 			markNaBtn?.addEventListener('click', () => {
-				rows.forEach((row) => {
-					row.dataset.status = 'na';
+				handleArmedAction(markNaBtn, 'Підтвердити N/A?', () => {
+					rows.forEach((row) => {
+						row.dataset.status = 'na';
+					});
+					persist();
+					syncUI();
+					setTempButtonLabel(markNaBtn, 'Позначено N/A', 1500);
 				});
-				persist();
-				syncUI();
 			});
 
 			resetBtn?.addEventListener('click', () => {
+				handleArmedAction(resetBtn, 'Підтвердити скидання?', () => {
+					rows.forEach((row) => {
+						row.dataset.status = 'pending';
+						const noteInput = row.querySelector<HTMLInputElement>('[data-note-input]');
+						if (noteInput) noteInput.value = '';
+					});
+					try {
+						localStorage.removeItem(storageKey);
+					} catch {
+						// Ignore storage errors.
+					}
+					syncUI();
+					setTempButtonLabel(resetBtn, 'Скинуто', 1500);
+				});
+			});
+
+			copyBtn?.addEventListener('click', async () => {
+				const anonymize = resolveAnonymizeFlag();
+				const lines = [
+					`## ${titleText}`,
+					...(anonymize ? ['', '*(Нотатки знеособлено згідно з політикою експорту)*'] : []),
+					'',
+				];
+				rows.forEach((row) => lines.push(formatChecklistLine(row, anonymize)));
+				const ok = await copyToClipboard(lines.join('\n'));
+				setTempButtonLabel(copyBtn, ok ? 'Скопійовано!' : 'Помилка буфера', ok ? 1800 : 2500);
+			});
+
+			document.addEventListener('audit:clear-all', () => {
+				if (!container.isConnected) return;
 				rows.forEach((row) => {
 					row.dataset.status = 'pending';
 					const noteInput = row.querySelector<HTMLInputElement>('[data-note-input]');
 					if (noteInput) noteInput.value = '';
 				});
-				try {
-					localStorage.removeItem(storageKey);
-				} catch {
-					// Ignore storage errors.
-				}
 				syncUI();
-			});
-
-			copyBtn?.addEventListener('click', async () => {
-				const lines = [`## ${titleText}`, ''];
-				rows.forEach((row) => lines.push(formatChecklistLine(row)));
-				try {
-					await navigator.clipboard.writeText(lines.join('\n'));
-					const prev = copyBtn.textContent;
-					copyBtn.textContent = 'Скопійовано!';
-					setTimeout(() => {
-						copyBtn.textContent = prev;
-					}, 1800);
-				} catch {
-					copyBtn.textContent = 'Помилка буфера';
-				}
 			});
 
 			syncUI();

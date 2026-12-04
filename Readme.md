@@ -10,7 +10,7 @@
 
 Контакт для звʼязку: [Telegram (@i_samokhval)](https://t.me/i_samokhval) · [Telegram-канал](https://t.me/+ZDmy_3OgSfswMDJi) · [LinkedIn](https://www.linkedin.com/in/maximsamokhval/)
 
-Репозиторій-агрегатор практичних чеклістів (з інтерактивним паспортом системи, захистом конфіденційності / авто-маскируванням IP і хостів при експорті та зведеним Markdown-звітом), перевірених SQL/CLI-скриптів, архітектурних стандартів (`ATAM`, `COBIT 5`, `Medallion`, `AMQP`, `CI/CD`) і SRE runbook-ів для аудиту й налаштування production-окруження `1С:Підприємство`, ОС (`Windows`/`Linux`) та СУБД (`MS SQL Server` / `PostgreSQL`).
+Репозиторій-агрегатор практичних чеклістів (з інтерактивним паспортом системи, захистом конфіденційності / автомаскуванням IP і хостів при експорті та зведеним Markdown-звітом), перевірених SQL/CLI-скриптів, архітектурних стандартів (`ATAM`, `COBIT 5`, `Medallion`, `AMQP`, `CI/CD`) і SRE runbook-ів для аудиту й налаштування production-окруження `1С:Підприємство`, ОС (`Windows`/`Linux`) та СУБД (`MS SQL Server` / `PostgreSQL`).
 
 - **English Executive Summary ([`/en/`](https://maximsamokhval.github.io/audit-checklist/en/))**: Enterprise Solution Architecture, MS SQL Server & PostgreSQL SRE, Cloud FinOps & Disk IOPS Forensics, COBIT 5 / ATAM / CI-CD / Medallion Architecture.
 
