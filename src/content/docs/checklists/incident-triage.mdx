@@ -14,17 +14,19 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 | **`Error 701` / не вистачає памʼяті в MS SQL** (`CACHESTORE_SQLCP`) | [Сценарій 1](#сценарій-1-внутрішній-oom-в-ms-sql-server-error-701--зростання-cachestore_sqlcp) |
 | **Запити 1С «висять» або йдуть таймаути блокувань** | [Сценарій 2](#сценарій-2-довгий-запит-або-блокування-у-звʼязці-1с--субд) |
 | **Підозра на зовнішній тиск RAM vs внутрішній OOM (MS SQL)** | [Сценарій 3](#сценарій-3-реконструкція-причин-oom-через-ring_buffer_resource_monitor-ms-sql) |
-| **`100% CPU`, витік RAM або зависання `rphost` (1С)** | [Сценарій 4](#сценарій-4-100-cpu-витік-ram-або-зависання-rphost-1с) |
+| **`100% CPU`, витік RAM, каскад рестартів `rphost`, ЖР > 30 ГБ або throttling диска** | [Сценарій 4](#сценарій-4-100-cpu-витік-ram-або-зависання-rphost-1с) |
 | **Падіння або lock-шторм у PostgreSQL (`max_connections`, `idle in transaction`, XID, OOM)** | [Сценарій 5](#сценарій-5-аварійні-ситуації-в-postgresql--linux) |
 | **Переповнився `T-Log` (`Error 9002`) або `TempDB` (MS SQL)** | [Сценарій 6](#сценарій-6-переповнення-t-log-error-9002-або-tempdb-у-ms-sql-server) |
+| **Що перевіряти після інциденту (постмортем RCA, масові обробки, 14-денний контроль)** | [Чекліст постмортему та профілактики](#що-перевіряти-після-інциденту-постмортем-та-безпека-змін) |
 
 ---
 
 ## Сценарій 1. Внутрішній OOM в MS SQL Server (`Error 701` / зростання `CACHESTORE_SQLCP`)
 
-<Aside type="caution" title="Важливі обмеження SQL Server">
+<Aside type="caution" title="Важливі обмеження SQL Server та надійність алертів">
 - `DBCC FREESYSTEMCACHE('SQL Plans')` **не звільняє** сторінки, які прямо зараз використовуються активним запитом (`InUsePages`).
-- Опція `optimize for ad hoc workloads = 1` рятує від маси дрібних `Adhoc`-планів, але **не врятує** від одного гігантського `Prepared`-запиту.
+- Опція `optimize for ad hoc workloads = 1` рятує від маси дрібних `Adhoc`-планів, але **не врятує** від 1–3 гігантських `Prepared`-запитів до системних каталогів (`sys.indexes`, `sys.dm_db_index_usage_stats` тощо), які здатні роздути `CACHESTORE_SQLCP` до ~85–90% `Target Server Memory` і спричинити хвилі `Error 701` навіть при вільній памʼяті Windows і `Memory Grants Pending = 0`.
+- **Database Mail може не спрацювати під час `Error 701`**: при вичерпанні `internal` resource pool SQL Server завершує задачі Service Broker і не створює нові потоки (`Error 17300`, `28709`). Дублюйте критичні алерти (`701`, `17300`, `17803`, `28709`) через Windows Event Log у зовнішній моніторинг (Zabbix / Prometheus).
 - **Обережно з `KILL` та очищенням кеша**: перед `KILL <spid>` перевірте, чи немає великої відкритої write-транзакції (довгий rollback — контролюйте прогрес через `KILL <spid> WITH STATUSONLY;`); після масового очищення кеша можливий сплеск CPU на перекомпіляцію.
 </Aside>
 
@@ -166,6 +168,73 @@ ORDER BY tp.size_in_bytes DESC, actual_mb DESC;
 | **Блок 3** | У топі `MEMORYCLERK_SQLQERESERVATIONS` (десятки ГБ) | Величезні memory grants (сортування / хеші) | Знайти запит із максимальним `grant_mb` у Блоці 4 |
 | **Блок 5** | `is_int_max = 1` (`size_in_bytes = 2147483647`) або `actual_mb > 1024` | План перевищив ліміт `INT` 2 ГБ | Точково `DBCC FREEPROCCACHE(<plan_handle>);` |
 
+<details>
+  <summary>Швидкий пошук винуватця OOM: ERRORLOG без спаму 701, не-1С сканери (SQL Assessment) та XE-пастка</summary>
+
+Коли піки `Error 701` відбуваються хвилями (кожні 3–5 хв при обході баз зовнішнім агентом — наприклад, `SQL Best Practices Assessment` / `NT Service\SQLIaaSExtensionQuery` або скриптами моніторингу) й винуватець зникає з `sys.dm_exec_requests` до моменту підключення:
+
+```sql
+-- 1. Читання ERRORLOG у вікні інциденту без тисяч однакових рядків Error 701
+DECLARE @log TABLE (LogDate DATETIME, ProcessInfo NVARCHAR(50), [Text] NVARCHAR(MAX));
+INSERT INTO @log
+EXEC xp_readerrorlog 0, 1, NULL, NULL, '2026-01-01 00:00:00', '2026-01-01 23:59:59'; -- підставте реальне вікно ±15 хв
+
+SELECT LogDate, ProcessInfo, [Text]
+FROM @log
+WHERE [Text] NOT LIKE N'There is insufficient system memory%'
+ORDER BY LogDate;
+
+-- 2. Пошук не-1С сесій та перевірка частки CACHESTORE_SQLCP від Target Server Memory
+SELECT s.session_id, s.login_name, s.host_name, s.program_name,
+       DB_NAME(s.database_id) AS current_db, s.last_request_start_time
+FROM sys.dm_exec_sessions AS s
+WHERE s.is_user_process = 1
+  AND s.program_name COLLATE DATABASE_DEFAULT NOT LIKE N'1CV83%'
+ORDER BY s.last_request_start_time DESC;
+
+SELECT CAST(mc.pages_kb / 1024.0 AS DECIMAL(12,1)) AS sqlcp_mb,
+       CAST(mc.pages_in_use_kb / 1024.0 AS DECIMAL(12,1)) AS sqlcp_in_use_mb,
+       CAST(pm.cntr_value / 1024.0 AS DECIMAL(12,1)) AS target_mb,
+       CAST(mc.pages_kb * 100.0 / NULLIF(pm.cntr_value, 0) AS DECIMAL(5,2)) AS sqlcp_pct_of_target
+FROM sys.dm_os_memory_cache_counters AS mc
+CROSS JOIN sys.dm_os_performance_counters AS pm
+WHERE mc.[type] = N'CACHESTORE_SQLCP'
+  AND pm.object_name LIKE N'%:Memory Manager%'
+  AND pm.counter_name = N'Target Server Memory (KB)';
+```
+
+**Легка XE-пастка у `ring_buffer` (нульовий оверхед на прод, ловить клієнта під час наступного запуску за фрагментом SQL):**
+
+```sql
+CREATE EVENT SESSION [Catch_Heavy_Query_Caller] ON SERVER
+ADD EVENT sqlserver.rpc_starting(
+    ACTION(sqlserver.client_app_name, sqlserver.client_hostname, sqlserver.username, sqlserver.database_name)
+    WHERE ([statement] LIKE N'%dm_db_index_usage_stats%')), -- замініть фрагмент на патерн зі знайденого SQL
+ADD EVENT sqlserver.sql_batch_starting(
+    ACTION(sqlserver.client_app_name, sqlserver.client_hostname, sqlserver.username, sqlserver.database_name)
+    WHERE ([batch_text] LIKE N'%dm_db_index_usage_stats%'))
+ADD TARGET package0.ring_buffer(SET max_events_limit = 50);
+GO
+ALTER EVENT SESSION [Catch_Heavy_Query_Caller] ON SERVER STATE = START;
+
+-- Перегляд зловлених викликів (після фіксації винуватця видаліть сесію: DROP EVENT SESSION [Catch_Heavy_Query_Caller] ON SERVER;):
+SELECT
+    ev.value('(@timestamp)[1]', 'datetime2') AS event_time_utc,
+    ev.value('(action[@name="client_hostname"]/value)[1]', 'nvarchar(128)') AS host_name,
+    ev.value('(action[@name="client_app_name"]/value)[1]', 'nvarchar(256)') AS program_name,
+    ev.value('(action[@name="username"]/value)[1]', 'nvarchar(128)') AS login_name,
+    ev.value('(action[@name="database_name"]/value)[1]', 'nvarchar(128)') AS db_name
+FROM (
+    SELECT CAST(t.target_data AS XML) AS x
+    FROM sys.dm_xe_sessions AS s
+    JOIN sys.dm_xe_session_targets AS t ON s.address = t.event_session_address
+    WHERE s.name = N'Catch_Heavy_Query_Caller'
+) AS src
+CROSS APPLY src.x.nodes('//RingBufferTarget/event') AS n(ev);
+```
+
+</details>
+
 ---
 
 ## Сценарій 2. Довгий запит або блокування у звʼязці 1С + СУБД
@@ -209,16 +278,21 @@ ORDER BY rb.[timestamp] DESC;
 ## Сценарій 4. `100% CPU`, витік RAM або зависання `rphost` (1С)
 
 <Steps>
-1. **Локалізувати проблемний процес і сеанс через `rac` та ОС**:
-   - На Windows: знайдіть PID навантаженого/нечутливого `rphost` (Process Explorer / PerfMon з `ProcessNameFormat = 2`). На Linux: `pidstat -dru 1` або `top -Hp <PID>`.
-   - Зніміть список процесів і поточних активних викликів 1С:
+1. **Локалізувати точку відмови: мережа vs `rphost` cascade vs диск каталогу `-d` (ЖР > 30 ГБ)**:
+   - **Користувачі не можуть увійти в 1С при працюючій службі `ragent`**: спершу запустіть клієнта локально на самому сервері застосунків (виключає мережевий фактор).
+   - **Перевірка каскаду рестартів `rphost`**: коли процеси досягають ~80% ліміту памʼяті кластера (`Допустимый объем памяти`), `ragent` запускає нові процеси, старі не встигають звільнити RAM, і нові процеси теж аварійно завершуються (у клієнта: *«Зʼєднання із сервером баз даних розірвано / Сеанс завершено адміністратором»*). Типові винуватці витоку — незакриті форми великих звітів, циклічні посилання у формах або залишений ключ `-debug`.
+   - **Перевірка розміру Журналу реєстрації (`srvinfo`)**: на диску каталогу `-d` єдиний/тижневий файл ЖР обсягом **`> 20–30 ГБ`** при запиті до ЖР без фільтрів утилізує диск на 100% і повністю блокує авторизацію. *(Аварійний вихід: зупинити службу 1С → тимчасово перейменувати каталог ЖР проблемної бази → запустити службу → налаштувати нарізку по днях + алерт на розмір ЖР.)*
+   - Знайдіть PID навантаженого/нечутливого `rphost` (Process Explorer / PerfMon з `ProcessNameFormat = 2`, на Linux `pidstat -dru 1` або `top -Hp <PID>`) та зніміть список процесів і активних викликів 1С:
      ```bash
      rac process list --cluster=<CLUSTER_UUID>
      rac session list --cluster=<CLUSTER_UUID> | grep -E "session-id|user-name|app-id|duration-current|bytes-all|db-proc-info"
      ```
-2. **Зафіксувати стек перед перезапуском (`ProcDump` / ТЖ)**:
+2. **Перевірити прихований throttling хмарного диска (Azure / AWS / SAN) і ТЖ (`ADMIN KillClient`)**:
+   - Якщо у хмарі запити зависли, а утилізація CPU й активності диска в ОС здається некритичною — звірте реальні IOPS та МБ/с із лімітом тарифу диска (шейпінг/капінг на рівні провайдера створює гігантську чергу при «тихому» CPU).
+   - У черговому ТЖ 1С шукайте подію **`ADMIN`** із **`Action=KillClient`** та сусідні важкі `CALL`/`SDBL`/`DBMSSQL` (часто спричинені обробками з повнотекстовим пошуком або без відборів).
+3. **Зафіксувати стек перед перезапуском (`ProcDump` / ТЖ)**:
    - Перед примусовим завершенням завислого `rphost` (якщо є запас вільного диска ≥ RAM процесу) зніміть повний дамп на **несистемний том** (`procdump.exe -accepteula -ma <PID_rphost> D:\Dumps\`) або зафіксуйте довгі `CALL` у ТЖ (див. [Windows Server / ProcDump](/audit-checklist/os/windows/#9-зняття-та-групування-аварійних-дампів-procdump)).
-3. **Відсікти «вбивць» кластера**:
+4. **Відсікти «вбивць» кластера**:
    - Зависле важке фонове завдання (`app-id = BackgroundJob`), безкінечний цикл чи переповнення памʼяті формуванням гігантського звіту (`CALL` з великим `MemoryPeak`).
    - Окремо перевірте, чи не увімкнений на бойовому сервері ключ **`-debug`** і чи не перевищено ліміт памʼяті робочих процесів у властивостях кластера.
 </Steps>
@@ -297,3 +371,21 @@ ORDER BY rb.[timestamp] DESC;
    ```
    *(Для SQL Server 2019+ **Accelerated Database Recovery (`ADR`)** вирішує обидві проблеми: забезпечує миттєвий rollback і переносить сховище версій із загального `TempDB` до Persistent Version Store конкретної БД.)*
 </Steps>
+
+---
+
+## Що перевіряти після інциденту (постмортем та безпека змін)
+
+Щоб не закривати інцидент після простого рестарту і не отримувати повторних аварій за тиждень:
+
+- **1. Безперервний хронометраж (UTC) та «5 Чому»**:
+  - Відокремлюйте першопричину від вторинних наслідків (падіння `PLE`, `THREADPOOL` або відмова нового конекту часто є лише симптомом витіснення пула чи disk throttling).
+  - Зʼясуйте, чи фіксував моніторинг провісники за 10–60 хв до збою (`CACHESTORE_SQLCP` % росту, розмір ЖР, черги диска/IOPS квоти, пропуски збору телеметрії).
+- **2. Перевірка безпеки обробок, обмінів і розробок (перед запуском у проді)**:
+  - Будь-які обробки масової реєстрації до обміну чи групової зміни спочатку тестуйте на актуальній копії в тест-середовищі.
+  - Вбудовуйте ліміт/підтвердження користувача при реєстрації/вивантаженні > N обʼєктів або без обовʼязкових відборів (запобігає масовому перезапису довідників та збою партійного/серійного обліку й собівартості).
+  - При двосторонніх обмінах перевіряйте унікальність/відповідність ідентифікаторів (GUID/UUID) обʼєктів між базами-джерелами й приймачами.
+- **3. Критерії повного закриття P1/P0-інциденту**:
+  - Визначено й усунуто безпосереднє джерело (або винесено регламентне вікно).
+  - Налаштовано випереджувальний **зовнішній** алерт (не залежний лише від `Database Mail` усередині СУБД, що може лягти першим).
+  - Протягом **14 днів** не зафіксовано повторних кодів інциденту (`701`/`17300`/`28709`, каскадних рестартів `rphost`, `TTIMEOUT > порогу` або IOPS capping).

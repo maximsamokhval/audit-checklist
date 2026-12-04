@@ -448,7 +448,43 @@ ORDER BY pages_mb DESC;
 
 </details>
 
-**Коли RAM можна зменшувати безпечно:** `Memory Grants Pending = 0`, немає зростання `RESOURCE_SEMAPHORE` та `Lazy writes/sec` ≈ 0, `read latency` стабільний, а в `sp_BlitzCache @SortOrder = 'memory grant'` немає важких запитів з величезним `requested_memory_mb`.
+**Коли RAM можна зменшувати безпечно:** `Memory Grants Pending = 0`, немає зростання `RESOURCE_SEMAPHORE` та `Lazy writes/sec` ≈ 0, `read latency` стабільний, а в `sp_BlitzCache @SortOrder = 'memory grant'` немає важких запитів з величезним `requested_memory_mb`. **Додатково перед скороченням:** перевірте, що `Free Memory (KB)` стабільний і `CACHESTORE_SQLCP` не займає > 25–40% від `Target Server Memory` (`InUsePages` vs `Total` — детально в [Сценарії 1 triage](/audit-checklist/checklists/incident-triage/#сценарій-1-внутрішній-oom-в-ms-sql-server-error-701--зростання-cachestore_sqlcp)).
+
+<details>
+  <summary>Контроль частки CACHESTORE_SQLCP (% від Target Server Memory) та Free vs Stolen Memory</summary>
+
+```sql
+-- 1. Чи не витісняє кеш планів (CACHESTORE_SQLCP) буферний пул (пороги алертів: 25% / 40% / 60% / 75%)
+SELECT
+    CAST(mc.pages_kb / 1024.0 AS DECIMAL(12, 1)) AS sqlcp_total_mb,
+    CAST(mc.pages_in_use_kb / 1024.0 AS DECIMAL(12, 1)) AS sqlcp_in_use_mb,
+    mc.entries_count,
+    mc.entries_in_use_count,
+    CAST(pm.cntr_value / 1024.0 AS DECIMAL(12, 1)) AS target_server_mb,
+    CAST(mc.pages_kb * 100.0 / NULLIF(pm.cntr_value, 0) AS DECIMAL(5, 2)) AS sqlcp_pct_of_target
+FROM sys.dm_os_memory_cache_counters AS mc
+CROSS JOIN sys.dm_os_performance_counters AS pm
+WHERE mc.[type] = N'CACHESTORE_SQLCP'
+  AND pm.object_name LIKE N'%:Memory Manager%'
+  AND pm.counter_name = N'Target Server Memory (KB)';
+
+-- 2. Перевірка після піку OOM: якщо Free Memory (KB) вже великий (десятки ГБ), SQL Server відновився сам (рестарт не потрібен!)
+SELECT
+    counter_name,
+    CASE WHEN counter_name LIKE N'%(KB)%' THEN cntr_value / 1024 ELSE cntr_value END AS value_mb_or_cnt
+FROM sys.dm_os_performance_counters
+WHERE object_name LIKE N'%:Memory Manager%'
+  AND counter_name IN (
+      N'Total Server Memory (KB)',
+      N'Target Server Memory (KB)',
+      N'Database Cache Memory (KB)',
+      N'Free Memory (KB)',
+      N'Stolen Server Memory (KB)',
+      N'Memory Grants Pending'
+  );
+```
+
+</details>
 
 ---
 

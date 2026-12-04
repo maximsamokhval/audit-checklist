@@ -16,6 +16,9 @@ rg -n "TDEADLOCK|TTIMEOUT" -g "*.log" /var/log/1c/techlog/
 # Знайти запити за конкретним dbpid (звʼязка з pg_stat_activity.pid або SQL SPID)
 rg -n "dbpid=18422" -g "*.log" /var/log/1c/techlog/query1c/
 
+# Знайти примусові обриви клієнтів/процесів та критичні збої кластера (ADMIN KillClient, ATTN, PROC, EXCP)
+rg -n "ADMIN.*KillClient|ATTN|PROC|EXCP," -g "*.log" /var/log/1c/techlog/
+
 # Топ-20 найдовших подій CALL / DBPOSTGRS / DBMSSQL
 # ВАЖЛИВО: у ripgrep прапорець -h це --help! Для приховування імен файлів використовуйте -I (--no-filename) і -N (--no-line-number):
 rg -IN "^[0-9]{2}:[0-9]{2}\.[0-9]+-[0-9]+,(CALL|DBPOSTGRS|DBMSSQL)," -g "*.log" /var/log/1c/techlog/ \
@@ -28,6 +31,10 @@ rg -IN "^[0-9]{2}:[0-9]{2}\.[0-9]+-[0-9]+,(CALL|DBPOSTGRS|DBMSSQL)," -g "*.log" 
 # Пошук взаємоблокувань та таймаутів у каталозі ТЖ
 Get-ChildItem "D:\TechJournal\TDEADLOCK","D:\TechJournal\TTIMEOUT" -Recurse -Filter *.log |
     Select-String -Pattern "TDEADLOCK|TTIMEOUT" -Context 0,3
+
+# Пошук примусового завершення сеансів/процесів та критичних подій (ADMIN KillClient, ATTN, PROC)
+Get-ChildItem "D:\TechJournal\admin","D:\TechJournal\excp" -Recurse -Filter *.log |
+    Select-String -Pattern "KillClient|ATTN|PROC|EXCP" -Context 1,2
 
 # Пошук контексту 1С за SPID із SQL Server (dbpid)
 Get-ChildItem "D:\TechJournal\Query" -Recurse -Filter *.log |
