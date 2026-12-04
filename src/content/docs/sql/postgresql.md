@@ -11,7 +11,7 @@ title: "PostgreSQL. Настройка"
 
 Чтобы включить pg_stat_statements на вашем сервере, измените следующую строку в postgresql.conf и перезапустите PostgreSQL:
 
-``` conf
+```ini
 shared_preload_libraries = 'pg_stat_statements'
 ```
 

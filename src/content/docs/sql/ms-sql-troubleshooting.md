@@ -328,14 +328,3 @@ INNER JOIN
 - [ ] [Fabiano Amorim](https://www.red-gate.com/simple-talk/author/fabiano-amorim/) - цикл статей про ms sql 
 - [x] [Справочник по логическим и физическим операторам Showplan](https://learn.microsoft.com/ru-ru/sql/relational-databases/showplan-logical-and-physical-operators-reference?view=sql-server-ver16) Операторы описывают, как SQL Server выполняет запрос или    
       инструкцию языка DML. Оптимизатор запросов использует операторы для построения плана запроса, чтобы создать результат, заданный в запросе, или произвести операцию, указанную в инструкции DML. План запроса — это дерево физических операторов. Можно просмотреть план запроса с помощью инструкций SET SHOWPLAN, параметров графического плана выполнения в среде SQL Server Management Studioи классов событий SQL Server Profiler Showplan.
-
-
-
-
-
-
-
-
-
-
-[](https://www.sqlshack.com/troubleshooting-the-cxpacket-wait-type-in-sql-server/)

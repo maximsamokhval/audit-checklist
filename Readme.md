@@ -1,15 +1,25 @@
-- [Аудит](#аудит)
-
-# Чек - лист мониторинга
+# Чек-лист аудита и настройки 1С / SQL
 
 ![Stars](https://img.shields.io/github/stars/maximsamokhval/audit-checklist?style=for-the-badge)
-![forks](https://img.shields.io/github/forks/maximsamokhval/audit-checklist?style=for-the-badge)
-[![telegram](https://img.shields.io/badge/telegram-channel-blue.svg?style=for-the-badge)](https://t.me/+ZDmy_3OgSfswMDJi)
-![last commit](https://img.shields.io/github/last-commit/maximsamokhval/audit-checklist?style=for-the-badge)
+![Forks](https://img.shields.io/github/forks/maximsamokhval/audit-checklist?style=for-the-badge)
+[![Telegram](https://img.shields.io/badge/telegram-channel-blue.svg?style=for-the-badge)](https://t.me/+ZDmy_3OgSfswMDJi)
+![Last Commit](https://img.shields.io/github/last-commit/maximsamokhval/audit-checklist?style=for-the-badge)
 
-[Помощник настройки production окружения](https://maximsamokhval.github.io/audit-checklist/)
+Сайт документации: [maximsamokhval.github.io/audit-checklist](https://maximsamokhval.github.io/audit-checklist/)
 
-Репозиторий агрегатор информации для проведения аудита и настроек сервера 1С и SQL
+Репозиторий-агрегатор практических чеклистов, SQL-скриптов и справочных материалов для аудита и настройки production-окружения 1С:Предприятия, ОС и СУБД (MS SQL Server / PostgreSQL).
 
-Использую, чтобы быстро проверить основные настройки и показатели
+## Локальный запуск (Astro Starlight)
+
+```bash
+npm ci
+npm run dev
+```
+
+Сборка production-версии:
+
+```bash
+npm run build
+npm run preview
+```
 

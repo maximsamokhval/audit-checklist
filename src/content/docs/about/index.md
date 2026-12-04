@@ -2,8 +2,8 @@
 title: "Про сайт"
 ---
 
+Справочник и чеклист для быстрой проверки production-окружения **1С:Предприятия**, **MS SQL Server**, **PostgreSQL** и **ОС**.
 
-Подписаться на RSS рассылку:
-
-- [feed_rss_created.xml](https://maximsamokhval.github.io/audit-checklist/feed_rss_created.xml)
-- [feed_rss_updated.xml](https://maximsamokhval.github.io/audit-checklist/feed_rss_updated.xml)
+- Исходный код и предложения по улучшению: [GitHub — maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
+- Сообщить об ошибке или предложить правку: [Issues](https://github.com/maximsamokhval/audit-checklist/issues)
+- Обратная связь: [Telegram](https://t.me/maksym_samokhval)

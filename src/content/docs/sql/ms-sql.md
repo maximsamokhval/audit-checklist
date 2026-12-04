@@ -212,7 +212,7 @@ ORDER BY [Percent_Scan] ESC
 
   <summary>Установка cost threshold for parallelism</summary>
 
-``` SQL 
+```sql
 
   EXEC sys.sp_configure N'show advanced options', N'1' RECONFIGURE WITH OVERRIDE
   GO
@@ -249,7 +249,7 @@ GO
 <details>  
   <summary>Количество задействованых логических процессоров</summary>
 
-``` SQL 
+```sql
 select * from sys.dm_os_schedulers where status = ‘VISIBLE ONLINE’ and is_online = 1
 ```
 </details>
@@ -260,7 +260,8 @@ select * from sys.dm_os_schedulers where status = ‘VISIBLE ONLINE’ and is_on
 
 <details>  
   <summary>ПОЛУЧЕНИЕ КЭШИРОВАННОГО ПЛАНА ЗАПРОСА С ПОМОЩЬЮ ДИНАМИЧЕСКОЙ ФУНКЦИИ</summary>
-``` sql
+
+```sql
 SELECT TOP 20
 	qs.last_execution_time AS Last_execution_time,
 	SUBSTRING(qt.text, 
