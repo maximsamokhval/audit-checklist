@@ -37,7 +37,8 @@ export default defineConfig({
 			customCss: ['./src/styles/custom.css'],
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/maximsamokhval/audit-checklist' },
-				{ icon: 'telegram', label: 'Telegram', href: 'https://t.me/maksym_samokhval' },
+				{ icon: 'telegram', label: 'Telegram', href: 'https://t.me/i_samokhval' },
+				{ icon: 'linkedin', label: 'LinkedIn', href: 'https://www.linkedin.com/in/maximsamokhval/' },
 			],
 			editLink: {
 				baseUrl: 'https://github.com/maximsamokhval/audit-checklist/edit/main/',

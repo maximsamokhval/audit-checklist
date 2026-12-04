@@ -15,4 +15,5 @@ description: "Про проєкт Audit Checklist — відкритий пол�
 
 - Вихідний код та історія змін: [GitHub — maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
 - Повідомити про помилку або запропонувати правку: [GitHub Issues](https://github.com/maximsamokhval/audit-checklist/issues)
-- Зворотний звʼязок: [Telegram](https://t.me/maksym_samokhval)
+- Зворотний звʼязок: [Telegram (@i_samokhval)](https://t.me/i_samokhval)
+- Профіль автора: [LinkedIn](https://www.linkedin.com/in/maximsamokhval/)
