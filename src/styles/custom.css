@@ -176,6 +176,40 @@
 	color: var(--sl-color-text-accent);
 }
 
+.audit-report-bar__anonymize {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	margin-top: 0.55rem;
+	font-size: 0.78rem;
+	font-weight: 500;
+	color: var(--sl-color-text);
+	cursor: pointer;
+	user-select: none;
+}
+
+.audit-report-bar__anonymize input {
+	width: 0.95rem;
+	height: 0.95rem;
+	margin: 0;
+	accent-color: var(--sl-color-accent);
+	cursor: pointer;
+}
+
+.audit-report-bar__hint {
+	flex: 1 1 100%;
+	padding-top: 0.45rem;
+	border-top: 1px dashed color-mix(in srgb, var(--sl-color-gray-5) 80%, transparent);
+	font-size: 0.75rem;
+	color: var(--sl-color-gray-2);
+}
+
+.audit-report-bar__hint a {
+	color: var(--sl-color-text-accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
 .audit-passport__header {
 	display: flex;
 	flex-wrap: wrap;

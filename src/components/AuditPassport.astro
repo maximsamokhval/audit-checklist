@@ -7,15 +7,15 @@ interface Props {
 const { storageKey, title = 'Паспорт системи (фіксація ввідних перед перевірками)' } = Astro.props;
 
 const fields = [
-	{ key: 'client', label: 'Клієнт / проєкт / хост', placeholder: 'Напр., PROD-1C-01 / ТОВ «...»' },
-	{ key: 'env', label: 'Контур та модель роботи', placeholder: 'Prod / Client-Server або File' },
-	{ key: 'platform', label: 'Платформа 1С:Підприємство', placeholder: '8.3.25.1374 x64 (ПРОФ / КОРП)' },
-	{ key: 'config', label: 'Конфігурація та режим сумісності', placeholder: 'ERP 2.5 / УТП / самописна' },
-	{ key: 'dbms', label: 'СУБД та версія', placeholder: 'MS SQL 2022 CU12 / PostgreSQL 16.4' },
-	{ key: 'os', label: 'ОС та віртуалізація', placeholder: 'Windows Server 2022 / VMware' },
-	{ key: 'hardware', label: 'CPU / RAM / диски', placeholder: '16 vCPU 3.2 GHz / 128 GB / NVMe RAID10' },
-	{ key: 'scale', label: 'Розмір БД, ЖР та сеанси', placeholder: 'БД 480 GB, ЖР 12 GB, ~140 сеансів' },
-	{ key: 'backup', label: 'Останній backup / CHECKDB / restore', placeholder: 'FULL 02:00, T-Log 15m, тест OK' },
+	{ key: 'client', label: 'Клієнт / проєкт / хост', placeholder: 'Напр., PROD-1C-01 / ТОВ «...»', sensitive: true },
+	{ key: 'env', label: 'Контур та модель роботи', placeholder: 'Prod / Client-Server або File', sensitive: false },
+	{ key: 'platform', label: 'Платформа 1С:Підприємство', placeholder: '8.3.25.1374 x64 (ПРОФ / КОРП)', sensitive: false },
+	{ key: 'config', label: 'Конфігурація та режим сумісності', placeholder: 'ERP 2.5 / УТП / самописна', sensitive: false },
+	{ key: 'dbms', label: 'СУБД та версія', placeholder: 'MS SQL 2022 CU12 / PostgreSQL 16.4', sensitive: false },
+	{ key: 'os', label: 'ОС та віртуалізація', placeholder: 'Windows Server 2022 / VMware', sensitive: false },
+	{ key: 'hardware', label: 'CPU / RAM / диски', placeholder: '16 vCPU 3.2 GHz / 128 GB / NVMe RAID10', sensitive: false },
+	{ key: 'scale', label: 'Розмір БД, ЖР та сеанси', placeholder: 'БД 480 GB, ЖР 12 GB, ~140 сеансів', sensitive: false },
+	{ key: 'backup', label: 'Останній backup / CHECKDB / restore', placeholder: 'FULL 02:00, T-Log 15m, тест OK', sensitive: false },
 ];
 ---
 
@@ -34,7 +34,9 @@ const fields = [
 						type="text"
 						data-passport-field={f.key}
 						data-passport-label={f.label}
+						data-passport-sensitive={f.sensitive ? 'true' : 'false'}
 						placeholder={f.placeholder}
+						autocomplete="off"
 					/>
 				</div>
 			))

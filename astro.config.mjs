@@ -26,9 +26,53 @@ export default defineConfig({
 		starlight({
 			title: 'CoreAudit: 1С · СУБД',
 			logo: {
-				src: './src/assets/images/author-samokhval.jpg',
+				src: './src/assets/images/author-avatar-nav.webp',
 				alt: 'Максим Самохвал',
 			},
+			head: [
+				{
+					tag: 'meta',
+					attrs: {
+						property: 'og:image',
+						content: 'https://maximsamokhval.github.io/audit-checklist/og-coreaudit.png',
+					},
+				},
+				{
+					tag: 'meta',
+					attrs: {
+						property: 'og:image:width',
+						content: '1200',
+					},
+				},
+				{
+					tag: 'meta',
+					attrs: {
+						property: 'og:image:height',
+						content: '630',
+					},
+				},
+				{
+					tag: 'meta',
+					attrs: {
+						property: 'og:image:alt',
+						content: 'CoreAudit: 1С · СУБД — Броня продакшену: аудит, SRE та тюнінг',
+					},
+				},
+				{
+					tag: 'meta',
+					attrs: {
+						name: 'twitter:image',
+						content: 'https://maximsamokhval.github.io/audit-checklist/og-coreaudit.png',
+					},
+				},
+				{
+					tag: 'meta',
+					attrs: {
+						property: 'og:site_name',
+						content: 'CoreAudit: 1С · СУБД',
+					},
+				},
+			],
 			description:
 				'CoreAudit — польовий стандарт і інтерактивні чеклісти для аудиту, SRE та налаштування production-середовища 1С:Підприємство, MS SQL Server, PostgreSQL, Windows і Linux',
 			defaultLocale: 'root',
@@ -98,6 +142,7 @@ export default defineConfig({
 					],
 				},
 				{ label: 'Про сайт', slug: 'about' },
+				{ label: 'EN: DB SRE & Architecture', slug: 'en' },
 			],
 		}),
 	],

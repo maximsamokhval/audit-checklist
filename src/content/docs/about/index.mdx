@@ -1,6 +1,6 @@
 ---
 title: "Про сайт"
-description: "Про проєкт CoreAudit: 1С · СУБД — відкритий польовий стандарт для аудиту, SRE та налаштування 1С, MS SQL, PostgreSQL, Windows і Linux"
+description: "Про проєкт CoreAudit: 1С · СУБД та автора — Solution Architect і Database/SRE Lead (MS SQL, PostgreSQL, highload ERP, Python/AMQP/Azure, Medallion, COBIT 5, ATAM)"
 ---
 
 import { Image } from 'astro:assets';
@@ -10,22 +10,36 @@ import authorPhoto from '../../../assets/images/author-samokhval.jpg';
   <Image src={authorPhoto} width={192} height={192} alt="Максим Самохвал" class="author-card__avatar" />
   <div class="author-card__meta">
     <p class="author-card__name">Максим Самохвал</p>
-    <p class="author-card__role">Solution Architect · 1С Performance &amp; SQL Server / PostgreSQL SRE</p>
-    <p class="author-card__bio">Автор та куратор <strong>CoreAudit</strong> — польового стандарту перевірки, налаштування та розслідування інцидентів у високонавантажених системах 1С:Підприємство і СУБД.</p>
+    <p class="author-card__role">Solution Architect · Database &amp; SRE Lead (MS SQL / PostgreSQL / Highload ERP)</p>
+    <p class="author-card__bio">
+      <strong>15+ років у корпоративному IT:</strong> BA &rarr; QA &amp; Load Testing &rarr; Head of Support &rarr; Head of R&amp;D (COBIT 5, ATAM) &rarr; Solution Architect та Database/SRE Lead. Практичний фокус: інтеграції на Python / AMQP / Azure, Medallion data architecture, високонавантажені ERP-контури та надійність СУБД.
+    </p>
   </div>
 </div>
 
-**CoreAudit: 1С · СУБД** — відкритий польовий стандарт, інтерактивні чеклісти й runbook-и для швидкої перевірки та супроводу production-інфраструктури **1С:Підприємство**, **MS SQL Server**, **PostgreSQL**, **Windows Server** і **Linux**.
+**CoreAudit: 1С · СУБД** — відкритий польовий стандарт, інтерактивні чеклісти й runbook-и для швидкої перевірки, оптимізації та розслідування інцидентів у production-інфраструктурі **1С:Підприємство**, **MS SQL Server**, **PostgreSQL**, **Windows Server** і **Linux**.
 
 ## Принципи проєкту
 
-- **Без корпоративних секретів**: усі приклади та розбори інцидентів знеособлені й придатні для будь-якого production-контуру.
-- **Копіюй безпечно**: команди й SQL-скрипти адаптовані під актуальні версії ОС, 1С 8.3 та СУБД, з явними попередженнями проти застарілих і небезпечних операцій.
-- **Фокус на інцидентах, аудиті та SRE**: від 30-хвилинного експрес-аудиту з експортом звіту українською мовою до покрокових runbook-ів triage та PITR-відновлення.
+- **Без корпоративних секретів**: усі методики, скрипти та приклади розбору інцидентів повністю знеособлені й придатні для будь-якого production-контуру.
+- **Конфіденційність при експорті**: вбудований прапорець знеособлення у панелі звіту автоматично приховує ідентифікатори клієнта/хоста (`[Знеособлено]`), щоб зменшити ризик випадкового витоку NDA-даних.
+- **Копіюй безпечно**: команди й SQL-скрипти адаптовані під актуальні версії ОС, 1С 8.3 та СУБД, з явними попередженнями проти небезпечних операцій у продакшені.
+- **Фокус на інцидентах, аудиті та SRE**: від 30-хвилинного [експрес-аудиту](/audit-checklist/checklists/express-audit/) до покрокових [runbook-ів triage](/audit-checklist/checklists/incident-triage/) та [PITR-відновлення](/audit-checklist/monitoring/ha-and-dr/).
+
+## Замовити аудит / Second Opinion
+
+Якщо система працює на межі, команда застрягла в «гасінні пожеж» або потрібна незалежна перевірка перед запуском чи масштабуванням:
+
+- **Express Second Opinion за звітом CoreAudit**: пройдіть [Експрес-аудит сервера](/audit-checklist/checklists/express-audit/) або [Ввід у продакшен](/audit-checklist/checklists/production-readiness/), увімкніть знеособлення експорту та надішліть `.md`-файл у Telegram — допоможу локалізувати критичні ризики й пріоритети виправлень.
+- **Глибокий DB / Infrastructure Audit & Triage**: діагностика памʼяті й OOM у MS SQL Server (`Memory Clerks`, `PLE`, `LOB_DATA`, `TempDB`), розбір деградацій PostgreSQL (`Patroni`, `PgBouncer`, `bloat`, `autovacuum`, `XID`), аналіз IOPS/сховищ, HA/DR та оптимізація хмарних витрат (FinOps).
+- **Архітектурне ревʼю (ATAM / COBIT 5 / Інтеграції)**: оцінка інтеграційних контурів (Python, AMQP, Azure), CI/CD-пайплайнів і data-архітектури (Medallion) без привʼязки до одного вендора.
+
+> Потрібен Second Opinion? Переконайтесь у знеособленні паспорта та надішліть експортований `.md` у [Telegram (@i_samokhval)](https://t.me/i_samokhval).
 
 ## Корисні посилання
 
-- Вихідний код та історія змін: [GitHub — maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
-- Повідомити про помилку або запропонувати правку: [GitHub Issues](https://github.com/maximsamokhval/audit-checklist/issues)
-- Зворотний звʼязок: [Telegram (@i_samokhval)](https://t.me/i_samokhval)
-- Профіль автора: [LinkedIn](https://www.linkedin.com/in/maximsamokhval/)
+- **Особистий контакт (Telegram):** [@i_samokhval](https://t.me/i_samokhval)
+- **Telegram-канал (інженерія, архітектура, SRE):** [Підписатися на канал](https://t.me/+ZDmy_3OgSfswMDJi)
+- **LinkedIn:** [linkedin.com/in/maximsamokhval](https://www.linkedin.com/in/maximsamokhval/)
+- **English Executive Summary:** [Solution Architecture &amp; DB SRE (/en/)](/audit-checklist/en/)
+- **Вихідний код та пропозиції:** [GitHub — maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist) · [Issues](https://github.com/maximsamokhval/audit-checklist/issues)

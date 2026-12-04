@@ -6,11 +6,13 @@
 [![LinkedIn](https://img.shields.io/badge/linkedin-profile-0A66C2?style=for-the-badge&logo=linkedin)](https://www.linkedin.com/in/maximsamokhval/)
 ![Last Commit](https://img.shields.io/github/last-commit/maximsamokhval/audit-checklist?style=for-the-badge)
 
-Сайт документації (українською мовою): [maximsamokhval.github.io/audit-checklist](https://maximsamokhval.github.io/audit-checklist/)
+Сайт документації (українською мовою + English Executive Overview `/en/`): [maximsamokhval.github.io/audit-checklist](https://maximsamokhval.github.io/audit-checklist/)
 
-Контакт для звʼязку: [Telegram (@i_samokhval)](https://t.me/i_samokhval) · [LinkedIn](https://www.linkedin.com/in/maximsamokhval/)
+Контакт для звʼязку: [Telegram (@i_samokhval)](https://t.me/i_samokhval) · [Telegram-канал](https://t.me/+ZDmy_3OgSfswMDJi) · [LinkedIn](https://www.linkedin.com/in/maximsamokhval/)
 
-Репозиторій-агрегатор практичних чеклістів (з інтерактивним паспортом системи й експортом зведеного Markdown-звіту), SQL/CLI-скриптів та SRE runbook-ів для аудиту й налаштування production-окруження 1С:Підприємство, ОС (Windows/Linux) та СУБД (MS SQL Server / PostgreSQL).
+Репозиторій-агрегатор практичних чеклістів (з інтерактивним паспортом системи, захистом конфіденційності / знеособленням при експорті та зведеним Markdown-звітом), перевірених SQL/CLI-скриптів і SRE runbook-ів для аудиту й налаштування production-окруження 1С:Підприємство, ОС (Windows/Linux) та СУБД (MS SQL Server / PostgreSQL).
+
+- **English Executive Summary ([`/en/`](https://maximsamokhval.github.io/audit-checklist/en/))**: Enterprise Solution Architecture, MS SQL Server & PostgreSQL SRE, Cloud FinOps & Disk IOPS Forensics, COBIT 5 / ATAM / CI-CD / Medallion Architecture.
 
 ## Локальний запуск (Astro Starlight)
 

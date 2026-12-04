@@ -26,6 +26,10 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 				<button type="button" class="audit-scope-btn" data-scope-kind="db" data-scope-val="pg" aria-pressed="false">PostgreSQL</button>
 			</div>
 		</div>
+		<label class="audit-report-bar__anonymize">
+			<input type="checkbox" data-report-anonymize checked />
+			<span>Знеособити експорт (приховати Клієнта/Хост)</span>
+		</label>
 	</div>
 	<div class="audit-checklist__actions">
 		<button type="button" class="audit-checklist__btn audit-checklist__btn--primary" data-report-copy-all>
@@ -37,6 +41,9 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 		<button type="button" class="audit-checklist__btn" data-report-download>
 			Завантажити .md
 		</button>
+	</div>
+	<div class="audit-report-bar__hint">
+		Потрібен Second Opinion? Переконайтесь у знеособленні й надішліть <code>.md</code> у Telegram (<a href="https://t.me/i_samokhval" target="_blank" rel="noopener noreferrer">@i_samokhval</a>).
 	</div>
 </div>
 
@@ -81,12 +88,18 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 		);
 	}
 
-	function collectPageReport(reportTitle: string, onlyIssues: boolean, scope: ScopeState): string {
+	function collectPageReport(
+		reportTitle: string,
+		onlyIssues: boolean,
+		scope: ScopeState,
+		anonymize: boolean,
+	): string {
 		const lines: string[] = [
 			`# ${reportTitle}`,
 			'',
 			`- **Дата перевірки:** ${formatLocalTimestamp()}`,
 			`- **Обраний стек:** ОС = \`${scope.os}\`, СУБД = \`${scope.db}\``,
+			`- **Конфіденційність:** ${anonymize ? 'знеособлено (Клієнт/Хост приховано)' : 'повні ідентифікатори'}`,
 			`- **Сторінка методики:** ${window.location.href}`,
 			'',
 		];
@@ -94,10 +107,16 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 		const passport = document.querySelector<HTMLElement>('[data-audit-passport]');
 		if (passport) {
 			const filled = Array.from(passport.querySelectorAll<HTMLInputElement>('[data-passport-field]'))
-				.map((input) => ({
-					label: escapeMdCell(input.dataset.passportLabel ?? ''),
-					value: escapeMdCell(input.value),
-				}))
+				.map((input) => {
+					const rawValue = escapeMdCell(input.value);
+					const isSensitive =
+						input.dataset.passportSensitive === 'true' || input.dataset.passportField === 'client';
+					const value = anonymize && isSensitive && rawValue.length > 0 ? '[Знеособлено]' : rawValue;
+					return {
+						label: escapeMdCell(input.dataset.passportLabel ?? ''),
+						value,
+					};
+				})
 				.filter((item) => item.value.length > 0);
 			if (filled.length > 0) {
 				lines.push('## Паспорт системи', '', '| Параметр | Значення |', '| --- | --- |');
@@ -171,6 +190,14 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 			lines.push('');
 		});
 
+		lines.push(
+			'---',
+			'',
+			anonymize
+				? '*Сформовано в [CoreAudit](https://maximsamokhval.github.io/audit-checklist/) (ідентифікатор Клієнта/Хоста знеособлено). Потрібен Second Opinion? Надішліть цей `.md` у Telegram: [@i_samokhval](https://t.me/i_samokhval).*'
+				: '*Сформовано в [CoreAudit](https://maximsamokhval.github.io/audit-checklist/). Потрібен Second Opinion? Переконайтесь у знеособленні перед надсиланням у Telegram: [@i_samokhval](https://t.me/i_samokhval).*',
+		);
+
 		return lines.join('\n');
 	}
 
@@ -185,15 +212,20 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 
 	function initAuditReportBars() {
 		const scopeStorageKey = `audit-report-scope:${window.location.pathname}`;
+		const anonymizeStorageKey = 'audit-report-anonymize';
 		let savedScope: ScopeState = { os: 'all', db: 'all' };
+		let savedAnonymize = true;
 		try {
 			const raw = localStorage.getItem(scopeStorageKey);
 			if (raw) {
 				const parsed = JSON.parse(raw) as Partial<ScopeState>;
 				savedScope = { os: parsed.os ?? 'all', db: parsed.db ?? 'all' };
 			}
+			const rawAnon = localStorage.getItem(anonymizeStorageKey);
+			if (rawAnon === 'false') savedAnonymize = false;
 		} catch {
 			savedScope = { os: 'all', db: 'all' };
+			savedAnonymize = true;
 		}
 
 		document.querySelectorAll<HTMLElement>('[data-audit-report-bar]').forEach((bar) => {
@@ -201,12 +233,26 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 			bar.dataset.initialized = 'true';
 
 			const scope: ScopeState = { ...savedScope };
+			let anonymize = savedAnonymize;
 			const summaryEl = bar.querySelector<HTMLElement>('[data-report-summary]');
+			const anonymizeInput = bar.querySelector<HTMLInputElement>('[data-report-anonymize]');
 			const copyAllBtn = bar.querySelector<HTMLButtonElement>('[data-report-copy-all]');
 			const copyIssuesBtn = bar.querySelector<HTMLButtonElement>('[data-report-copy-issues]');
 			const downloadBtn = bar.querySelector<HTMLButtonElement>('[data-report-download]');
 			const scopeBtns = Array.from(bar.querySelectorAll<HTMLButtonElement>('[data-scope-kind]'));
 			const reportTitle = bar.dataset.reportTitle ?? 'Звіт аудиту';
+
+			if (anonymizeInput) {
+				anonymizeInput.checked = anonymize;
+				anonymizeInput.addEventListener('change', () => {
+					anonymize = anonymizeInput.checked;
+					try {
+						localStorage.setItem(anonymizeStorageKey, anonymize ? 'true' : 'false');
+					} catch {
+						// Ignore storage errors.
+					}
+				});
+			}
 
 			const syncScopeButtons = () => {
 				scopeBtns.forEach((btn) => {
@@ -260,7 +306,10 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 				if (!btn) return;
 				const prev = btn.textContent;
 				try {
-					await navigator.clipboard.writeText(collectPageReport(reportTitle, onlyIssues, scope));
+					const shouldAnonymize = anonymizeInput ? anonymizeInput.checked : anonymize;
+					await navigator.clipboard.writeText(
+						collectPageReport(reportTitle, onlyIssues, scope, shouldAnonymize),
+					);
 					btn.textContent = 'Скопійовано!';
 					setTimeout(() => {
 						btn.textContent = prev;
@@ -273,7 +322,8 @@ const { reportTitle = 'Звіт за результатами аудиту' } = 
 			copyAllBtn?.addEventListener('click', () => copyWithFeedback(copyAllBtn, false));
 			copyIssuesBtn?.addEventListener('click', () => copyWithFeedback(copyIssuesBtn, true));
 			downloadBtn?.addEventListener('click', () => {
-				const md = collectPageReport(reportTitle, false, scope);
+				const shouldAnonymize = anonymizeInput ? anonymizeInput.checked : anonymize;
+				const md = collectPageReport(reportTitle, false, scope, shouldAnonymize);
 				const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
 				const url = URL.createObjectURL(blob);
 				const a = document.createElement('a');

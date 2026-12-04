@@ -1,0 +1,75 @@
+---
+title: "English: Solution Architecture & DB SRE"
+description: "Executive engineering profile of Maksym Samokhval — Enterprise Solution Architecture, MS SQL & PostgreSQL SRE, Cloud FinOps, IOPS Forensics, COBIT 5, ATAM, CI/CD, and Medallion Data Architecture."
+---
+
+import { Image } from 'astro:assets';
+import { Card, CardGrid, LinkCard, Aside } from '@astrojs/starlight/components';
+import authorPhoto from '../../../assets/images/author-samokhval.jpg';
+
+<div class="author-card">
+  <Image src={authorPhoto} width={192} height={192} alt="Maksym Samokhval" class="author-card__avatar" />
+  <div class="author-card__meta">
+    <p class="author-card__name">Maksym Samokhval</p>
+    <p class="author-card__role">Enterprise Solution Architect &amp; Database / SRE Lead</p>
+    <p class="author-card__bio">
+      <strong>15+ years in Enterprise IT:</strong> BA &rarr; QA &amp; Load Testing &rarr; Head of Support &rarr; Head of R&amp;D (COBIT 5, ATAM) &rarr; Solution Architect &amp; Database/SRE Lead. Delivering resilient highload data platforms, distributed integrations (Python, AMQP, Azure), Medallion data architecture, and database-agnostic production reliability.
+    </p>
+  </div>
+</div>
+
+**CoreAudit** is an open, vendor-neutral field standard for production diagnostics, infrastructure hardening, and incident triage. While the interactive checklists and runbooks on this site are written in Ukrainian for engineering teams operating highload ERP and database clusters, the underlying **SRE methodology, architectural governance, and database internals** apply globally across enterprise stacks.
+
+---
+
+## Core Engineering Capabilities
+
+<CardGrid>
+  <Card title="Enterprise Solution Architecture" icon="rocket">
+    End-to-end system design across distributed services and ERP cores: asynchronous messaging (`AMQP`), `Python` integration workers, `Azure` cloud services, and **Medallion (Bronze / Silver / Gold)** analytical data pipelines built for auditability and scale.
+  </Card>
+  <Card title="MS SQL Server Internals & OOM Triage" icon="seti:db">
+    Deep memory forensics (`Memory Clerks`, `Buffer Pool`, `PLE`, `LOB_DATA`), `LPIM` &amp; `IFI` hardening, `MAXDOP`/`CTFP`, `RCSI` concurrency tuning, `TempDB` allocation contention relief, Query Store plan regression control, and `Always On AG` / `FCI` resilience.
+  </Card>
+  <Card title="PostgreSQL Reliability & Patroni/PgBouncer" icon="setting">
+    High-availability topologies via `Patroni` + consensus quorum, WAL exhaustion guardrails (`max_slot_wal_keep_size`), `PgBouncer` pooling discipline (`session` vs `transaction` modes), `pg_stat_statements`, `autovacuum` / bloat / XID wraparound triage, and tested PITR runbooks.
+  </Card>
+  <Card title="Cloud FinOps & Disk IOPS Forensics" icon="magnifier">
+    Separating real storage bottlenecks (`fio`, `iostat`, PerfMon disk latency) from artificial cloud throttling and over-provisioned compute. Right-sizing VMs, RAM tiers, Linux `sysctl` / `HugePages` / `MALLOC_ARENA_MAX`, and Windows 64 KB NTFS / TCP stacks to cut spend while improving p95/p99 latency.
+  </Card>
+</CardGrid>
+
+---
+
+## Governance, Delivery & Architecture Practice
+
+- **COBIT 5 & ATAM Architectural Reviews**: Systematic evaluation of quality attributes (availability, throughput, recoverability, security) and explicit trade-off analysis before committing to costly infrastructure or refactoring decisions.
+- **CI/CD & Production Readiness Gates**: Standardizing release hygiene, schema migration discipline, repeatable environment provisioning, and automated smoke/load verification prior to production cutover.
+- **Medallion Data Architecture & Event-Driven Integrations**: Decoupling transactional OLTP workloads from analytical reporting via immutable ingestion (Bronze), conformed cleansing (Silver), and business-ready marts (Gold) orchestrated over reliable `Python` + `AMQP` + `Azure` pipelines.
+- **SLI / SLO & Blameless Incident Triage**: Moving teams from reactive firefighting to measurable Error Budgets, structured root-cause postmortems, and actionable runbooks.
+
+---
+
+## Request an Audit / Second Opinion
+
+<Aside type="tip" title="NDA-Safe Independent Review">
+  Need a crisp second opinion on an unstable production database, recurring OOM/blocking incident, cloud IOPS bill, or target architecture? You can run the anonymized <a href="/audit-checklist/checklists/express-audit/">Express Audit</a> (built-in client/host redaction enabled by default) or share sanitized architecture notes directly.
+</Aside>
+
+- **Direct Contact (Telegram):** [@i_samokhval](https://t.me/i_samokhval)
+- **LinkedIn:** [linkedin.com/in/maximsamokhval](https://www.linkedin.com/in/maximsamokhval/)
+- **Telegram Channel (Architecture, DB & SRE notes):** [Join Channel](https://t.me/+ZDmy_3OgSfswMDJi)
+- **GitHub Repository:** [maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
+
+<CardGrid>
+  <LinkCard
+    title="Interactive Express Audit (UA)"
+    description="30-minute end-to-end production checklist with anonymized Markdown export."
+    href="/audit-checklist/checklists/express-audit/"
+  />
+  <LinkCard
+    title="SRE Metrics, SLO & HA/DR (UA)"
+    description="Threshold counters, Always On AG, Patroni, PgBouncer, and PITR runbooks."
+    href="/audit-checklist/monitoring/ha-and-dr/"
+  />
+</CardGrid>

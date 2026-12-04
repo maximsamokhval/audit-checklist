@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://maximsamokhval.github.io/audit-checklist/sitemap-index.xml
