@@ -60,6 +60,40 @@
 	margin-top: 0.15rem;
 }
 
+.audit-report-bar__scopes {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+	margin-top: 0.45rem;
+}
+
+.audit-scope-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	font-size: 0.75rem;
+	color: var(--sl-color-gray-2);
+}
+
+.audit-scope-btn {
+	appearance: none;
+	border: 1px solid var(--sl-color-gray-5);
+	background: var(--sl-color-bg);
+	color: var(--sl-color-gray-2);
+	border-radius: 0.3rem;
+	padding: 0.15rem 0.45rem;
+	font-size: 0.72rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.audit-scope-btn[aria-pressed='true'] {
+	border-color: var(--sl-color-accent);
+	background: var(--sl-color-accent-low);
+	color: var(--sl-color-text-accent);
+}
+
 .audit-passport__header {
 	display: flex;
 	flex-wrap: wrap;

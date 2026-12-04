@@ -18,6 +18,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 <TabItem label="Windows Server">
 <AuditChecklist
   storageKey="prod-windows"
+  stackTag="win"
   title="Приймання Windows Server"
   items={[
     {
@@ -72,6 +73,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 <TabItem label="Linux (1С та PG)">
 <AuditChecklist
   storageKey="prod-linux"
+  stackTag="linux"
   title="Приймання Linux-сервера (1С та PostgreSQL)"
   items={[
     {
@@ -182,6 +184,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 <TabItem label="MS SQL Server">
 <AuditChecklist
   storageKey="prod-mssql"
+  stackTag="mssql"
   title="Приймання екземпляра MS SQL Server"
   items={[
     {
@@ -201,18 +204,19 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "sql-mem-errorlog",
-      title: "Налаштовані Min/Max Server Memory, кількість файлів ERRORLOG (>= 30) та вимкнено Auto Shrink",
+      title: "Налаштовані Min/Max Server Memory, ERRORLOG (>= 30) та вимкнено Auto Shrink",
       severity: "critical",
-      detail: "Залишайте ОС мінімум 6–8 ГБ; налаштуйте ротацію ERRORLOG через sp_cycle_errorlog.",
-      command: "SELECT name, value_in_use FROM sys.configurations WHERE name IN (N'min server memory (MB)', N'max server memory (MB)');",
-      norm: "Max Server Memory задано явно; NumberOfLogFiles >= 30; Auto Shrink = 0"
+      detail: "Залишайте ОС мінімум 6–8 ГБ; у SQL 2019+ розгляньте ADR (Accelerated Database Recovery) проти роздування T-Log та довгих відкатів.",
+      command: "SELECT name, value_in_use FROM sys.configurations WHERE name IN (N'min server memory (MB)', N'max server memory (MB)');\nSELECT name, is_auto_shrink_on, is_accelerated_database_recovery_on FROM sys.databases WHERE database_id > 4;\nEXEC xp_instance_regread N'HKEY_LOCAL_MACHINE', N'Software\\Microsoft\\MSSQLServer\\MSSQLServer', N'NumErrorLogs';",
+      norm: "Max Server Memory задано; NumErrorLogs >= 30; Auto Shrink = 0"
     },
     {
       id: "sql-tempdb",
-      title: "Налаштовано файли даних TempDB (до 8 файлів однакового розміру) на швидкому томі",
+      title: "Налаштовано файли даних TempDB (до 8 файлів однакового розміру) з фіксованим ростом у МБ",
       severity: "critical",
-      command: "SELECT name, size * 8 / 1024 AS size_mb, is_percent_growth FROM tempdb.sys.database_files;",
-      norm: "Однаковий size і фіксований autogrowth у МБ; без відсоткового росту"
+      detail: "У SQL 2019+ на висококонкурентних базах перевірте TEMPDB_METADATA_MEMORY_OPTIMIZED; у SQL 2022+ оптимізація метаданих працює автоматично.",
+      command: "SELECT name, size * 8 / 1024 AS size_mb, growth * 8 / 1024 AS growth_mb, is_percent_growth FROM tempdb.sys.database_files;",
+      norm: "Однаковий size і фіксований growth_mb (не 0 і is_percent_growth = 0)"
     },
     {
       id: "sql-dac-parallel-adhoc",
@@ -242,6 +246,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 <TabItem label="PostgreSQL">
 <AuditChecklist
   storageKey="prod-pg"
+  stackTag="pg"
   title="Приймання кластера PostgreSQL під 1С"
   items={[
     {
@@ -261,10 +266,11 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "prod-pg-autovacuum",
-      title: "Налаштовано агресивний autovacuum під 1С (scale_factor 0.01/0.005, cost_limit >= 1000 на NVMe)",
+      title: "Налаштовано autovacuum (scale_factor 0.01/0.005, vacuum_buffer_usage_limit PG 16+) та модулі контролю",
       severity: "critical",
+      detail: "Окрім параметрів vacuum, рекомендуються auto_explain (поріг >= 5s із log_buffers), pg_repack для безпростойного зняття bloat та amcheck.",
       command: "SHOW autovacuum;\nSHOW autovacuum_vacuum_cost_limit;\nSHOW autovacuum_vacuum_scale_factor;",
-      norm: "autovacuum = on; жодного cost_limit = 1"
+      norm: "autovacuum = on; жодного cost_limit = 1; регламент REINDEX CONCURRENTLY / pg_repack"
     },
     {
       id: "prod-pg-ha-pool",
@@ -305,9 +311,10 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "mon-backup-ha-alerts",
-      title: "Налаштовано алерти на вік бекапів (RPO), збої Agent/pg_probackup, XID age, replication lag та неактивні слоти",
+      title: "Налаштовано immutable-бекапи (3-2-1-1-0 / S3 Object Lock) та авто-верифікацію restore з алертами",
       severity: "critical",
-      norm: "При пропуску/падінні бекапа або падінні слота надходить негайний алерт"
+      detail: "Регулярний scheduled restore (dbatools / pgBackRest) має експортувати verified_rto_seconds; алерти на XID age, replication lag і неактивні слоти.",
+      norm: "Копії захищені від шифрувальника; при пропуску бекапа або автоперевірки приходить алерт"
     },
     {
       id: "mon-slo",

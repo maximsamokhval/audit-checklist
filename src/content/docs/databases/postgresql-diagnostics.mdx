@@ -265,7 +265,21 @@ LIMIT 30;
 
 - Для `SELECT`-запитів знімайте план із буферами: `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ...`.
 - Якщо при наявності індексу вузол агрегації показує `"Parallel Aware": false` (однопоточне виконання через нестачу `Partial/Finalize` у розширеннях на кшталт PostGIS або складних віконних функцій), допомагає попередня агрегація чи декомпозиція запиту.
-- Для візуального аналізу логів PostgreSQL використовуйте [`pgBadger`](https://github.com/darold/pgbadger).
+- Для візуального аналізу логів PostgreSQL використовуйте [`pgBadger`](https://github.com/darold/pgbadger), а для запису фактичних планів повільних запитів у проді — модуль `auto_explain`.
+
+### Безпростойне зняття роздуття (`pg_repack`, `REINDEX CONCURRENTLY`) та `pg_stat_io`
+
+- **Замість `VACUUM FULL` (який бере `ACCESS EXCLUSIVE LOCK` і блокує роботу 1С)**: для стиснення роздутих таблиць і індексів використовуйте **`REINDEX INDEX CONCURRENTLY ...`** (вбудовано з PG 12+) або утиліту **`pg_repack`** (`pg_repack -d mydb -t _accumrg105`), яка перебудовує таблицю онлайн.
+- **Матриця I/O та очікування (`pg_stat_io` PG 16+ і `pg_wait_sampling`)**:
+  ```sql
+  -- Детальний профіль I/O за бекендами й контекстами (PostgreSQL 16+)
+  SELECT backend_type, object, context, reads, writes, extends, fsyncs,
+         round((read_time + write_time)::numeric, 1) AS io_ms
+  FROM pg_stat_io
+  WHERE reads + writes > 0
+  ORDER BY reads + writes DESC;
+  ```
+  Для історичного профілю очікувань (аналог `ash` / Active Session History у PostgreSQL) встановлюйте розширення **`pg_wait_sampling`** — воно показує, на яких `wait_event` реально втрачено час за добу, а не лише миттєвий зріз `pg_stat_activity`.
 
 ## Джерела
 

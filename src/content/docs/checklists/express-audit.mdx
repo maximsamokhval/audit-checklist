@@ -14,6 +14,57 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 
 <AuditPassport storageKey="express-passport" />
 
+<details>
+  <summary>One-Shot Express Collector: швидкий автозбір фактів для Паспорта (PowerShell / Bash, read-only)</summary>
+
+<Tabs>
+<TabItem label="Windows (PowerShell)">
+
+```powershell
+# Безпечний read-only збір ключових фактів ОС + кластера 1С (запуск від адміністратора)
+$os = Get-CimInstance Win32_OperatingSystem
+$cs = Get-CimInstance Win32_ComputerSystem
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed
+$vols = Get-CimInstance Win32_Volume -Filter "DriveType=3" | Select-Object DriveLetter, Label, FileSystem, BlockSize, @{N='SizeGB';E={[math]::Round($_.Capacity/1GB,1)}}, @{N='FreeGB';E={[math]::Round($_.FreeSpace/1GB,1)}}
+$svc = Get-CimInstance Win32_Service -Filter "Name LIKE '1C:Enterprise%' OR Name LIKE 'MSSQL%'" | Select-Object Name, State, StartMode, PathName
+
+[PSCustomObject]@{
+  Host      = $env:COMPUTERNAME
+  OS        = "$($os.Caption) ($($os.OSArchitecture))"
+  CPU       = "$($cpu.Name) | $($cpu.NumberOfCores)c/$($cpu.NumberOfLogicalProcessors)t"
+  RAM_GB    = [math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
+  PowerPlan = (powercfg /getactivescheme)
+} | Format-List
+$vols | Format-Table -AutoSize
+$svc | Format-Table -Wrap -AutoSize
+Get-Process rphost,rmngr,ragent,sqlservr -ErrorAction SilentlyContinue | Select-Object Name, Id, @{N='RAM_MB';E={[math]::Round($_.WorkingSet64/1MB,1)}}, @{N='Ver';E={$_.FileVersionInfo.FileVersion}} | Format-Table -AutoSize
+```
+
+</TabItem>
+<TabItem label="Linux (Bash)">
+
+```bash
+# Безпечний read-only збір для заповнення Паспорта системи (ОС + 1С + PostgreSQL)
+echo "=== HOST / OS / CPU / RAM ==="
+hostnamectl 2>/dev/null | grep -E "Static hostname|Operating System|Virtualization" || hostname -f
+lscpu | grep -E "Model name|CPU\(s\)|NUMA"
+free -h && df -hT -x tmpfs -x devtmpfs
+cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null; grep -i HugePages /proc/meminfo
+chronyc tracking 2>/dev/null | grep -E "Reference ID|System time" || timedatectl status
+
+echo "=== 1C PROCESSES & -debug CHECK ==="
+ps -eo pid,user,%cpu,%mem,rss:10,args | grep -E 'ragent|rmngr|rphost|ras' | grep -v grep
+
+echo "=== POSTGRESQL SUMMARY (за наявності прав sudo -u postgres) ==="
+sudo -u postgres psql -Atc "SELECT version();" 2>/dev/null
+sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datname)), age(datfrozenxid) AS xid_age FROM pg_database WHERE datistemplate = false ORDER BY pg_database_size(datname) DESC;" 2>/dev/null
+```
+
+</TabItem>
+</Tabs>
+
+</details>
+
 ## 0. Ввідні дані та архітектурні ризики (5 хвилин до замірів)
 
 <AuditChecklist
@@ -54,7 +105,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
       title: "У тестових і архівних копіях вимкнені регламентні завдання, обміни та розсилки",
       severity: "critical",
       detail: "Забуті фонові завдання в копіях конкурують за CPU/IOPS, завантажують пошту або створюють зайві блокування поверх інфраструктури.",
-      command: "rac infobase --cluster=<CLUSTER_UUID> info --infobase=<TEST_IB_UUID> | findstr scheduled-jobs-deny",
+      command: "# Linux / Bash:\nrac infobase info --cluster=<CLUSTER_UUID> --infobase=<TEST_IB_UUID> --infobase-user=<Admin> --infobase-pwd=<Pwd> | grep scheduled-jobs-deny\n# Windows / PowerShell:\nrac infobase info --cluster=<CLUSTER_UUID> --infobase=<TEST_IB_UUID> --infobase-user=<Admin> --infobase-pwd=<Pwd> | Select-String scheduled-jobs-deny",
       norm: "scheduled-jobs-deny = on у всіх не-prod базах; тестові бази не на prod-кластері"
     },
     {
@@ -77,7 +128,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
       id: "os-power",
       title: "Профіль живлення: High Performance (Windows) / performance governor (Linux)",
       severity: "critical",
-      detail: "Енергоощадні профілі занижують частоту CPU, що критично сповільнює однопоточні виклики 1С, компіляцію запитів і толстого клієнта.",
+      detail: "Енергоощадні профілі занижують частоту CPU, що критично сповільнює однопоточні виклики 1С, компіляцію запитів і товстого клієнта.",
       command: "# Windows:\npowercfg /getactivescheme\n# Linux:\ncat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || cpupower frequency-info -p",
       norm: "High Performance (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c) / performance"
     },
@@ -140,7 +191,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
       title: "На production-сервері 1С та у веб-публікаціях (default.vrd) вимкнено режим відладки (-debug)",
       severity: "critical",
       detail: "Ключ -debug у ragent/rphost створює суттєві накладні витрати на кожен рядок коду та є ризиком безпеки.",
-      command: "# Windows:\nGet-CimInstance Win32_Service -Filter \"Name LIKE '1C:Enterprise%'\" | Select-Object Name,PathName\n# Linux:\nps -ef | grep -E 'ragent|rphost' | grep -E -- '-debug|ras'",
+      command: "# Windows:\nGet-CimInstance Win32_Service -Filter \"Name LIKE '1C:Enterprise%'\" | Select-Object Name,PathName\n# Linux:\nps -ef | grep -E 'ragent|rphost' | grep -- '-debug'",
       norm: "Параметр -debug відсутній у рядку запуску служб та у файлах default.vrd"
     },
     {
@@ -191,6 +242,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 <TabItem label="MS SQL Server">
 <AuditChecklist
   storageKey="express-mssql"
+  stackTag="mssql"
   title="Експрес-перевірка MS SQL Server"
   items={[
     {
@@ -235,11 +287,11 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "mssql-maint",
-      title: "Перевірено вік останніх бекапів (FULL / LOG), дату DBCC CHECKDB та обслуговування індексів/статистики",
+      title: "Перевірено вік останніх бекапів (FULL / LOG), дату DBCC CHECKDB, Query Store та ADR",
       severity: "critical",
-      detail: "Навіть налаштований Agent Job може мовчки не виконуватись місяцями; перевіряйте реальну історію в msdb і тестуйте відновлення.",
-      command: "SELECT database_name, [type], MAX(backup_finish_date) AS last_backup FROM msdb.dbo.backupset GROUP BY database_name, [type] ORDER BY database_name, [type];\n-- Для перевірки дати CHECKDB у поточній БД:\nDBCC DBINFO() WITH TABLERESULTS; -- див. dbi_dbccLastKnownGood",
-      norm: "Свіжі FULL/LOG за RPO; DBCC CHECKDB < 7–14 днів; є тестовий restore (RTO)"
+      detail: "Навіть налаштований Agent Job може мовчки не виконуватись; перевіряйте msdb, тестуйте відновлення (3-2-1-1-0) і враховуйте ADR (SQL 2019+) + Query Store Hints для важких 1С-запитів.",
+      command: "SELECT database_name, [type], MAX(backup_finish_date) AS last_backup FROM msdb.dbo.backupset GROUP BY database_name, [type] ORDER BY database_name, [type];\nSELECT DB_NAME() AS db_name, DATABASEPROPERTYEX(DB_NAME(), 'LastGoodCheckDbTime') AS last_good_checkdb;",
+      norm: "Свіжі FULL/LOG за RPO; CHECKDB < 7–14 днів; верифікований restore (RTO)"
     }
   ]}
 />
@@ -248,6 +300,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 <TabItem label="PostgreSQL">
 <AuditChecklist
   storageKey="express-pg"
+  stackTag="pg"
   title="Експрес-перевірка PostgreSQL"
   items={[
     {
@@ -279,7 +332,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
       title: "Відсутні тривалі сеанси у стані idle in transaction та неконтрольоване зростання слотів реплікації",
       severity: "critical",
       detail: "Забуті транзакції блокують очищення dead tuples; неактивні replication slots переповнюють pg_wal до зупинки primary.",
-      command: "SELECT pid, usename, datname, state, now() - xact_start AS xact_age, wait_event_type, wait_event FROM pg_stat_activity WHERE state = 'idle in transaction' ORDER BY xact_age DESC LIMIT 10;\nSELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS retained_wal FROM pg_replication_slots;",
+      command: "SELECT pid, usename, datname, state, now() - xact_start AS xact_age, wait_event_type, wait_event FROM pg_stat_activity WHERE state = 'idle in transaction' ORDER BY xact_age DESC LIMIT 10;\nSELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END, restart_lsn)) AS retained_wal FROM pg_replication_slots;",
       norm: "Немає idle in transaction > 1–5 хв; немає неактивних слотів (active = false)"
     },
     {
@@ -309,6 +362,6 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 ## Подальші кроки
 
 - Для аудиту прикладних вузьких місць відкрийте [Код, запити та RLS 1С](/audit-checklist/platform-1c/code-and-query-audit/).
-- Для повного приймання нової інфраструктури перейдіть до [чеклиста вводу в продакшен](/audit-checklist/checklists/production-readiness/).
+- Для повного приймання нової інфраструктури перейдіть до [чекліста вводу в продакшен](/audit-checklist/checklists/production-readiness/).
 - Якщо інцидент відбувається прямо зараз — відкрийте [аварійний triage (Runbooks)](/audit-checklist/checklists/incident-triage/).
 - Для проєктування HA та відновлення дивіться [HA, Failover та DR (PITR)](/audit-checklist/monitoring/ha-and-dr/).

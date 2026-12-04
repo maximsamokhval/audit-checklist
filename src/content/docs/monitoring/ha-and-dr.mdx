@@ -62,7 +62,7 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
    TO DISK = N'D:\Backup\Your1CBase_tail.trn'
    WITH NO_TRUNCATE, INIT, STATS = 5;
    ```
-2. **Відновити останній `FULL` (з `NORECOVERY`)** у тимчасову або цільову базу:
+2. **Відновити останній `FULL` (з `NORECOVERY`)** у тимчасову або цільову базу (на існуючу тест-базу додайте `WITH REPLACE`; при перенесенні на інший сервер перевірте orphaned users):
    ```sql
    RESTORE DATABASE [Your1CBase_Restore]
    FROM DISK = N'D:\Backup\Your1CBase_full.bak'
@@ -92,7 +92,7 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
    # pg_probackup: валідація останнього бекапа
    sudo -u postgres pg_probackup validate -B /var/backups/pg_probackup --instance=prod1c
    ```
-2. **Зупинити PostgreSQL на тестовому/відновлюваному вузлі та очистити порожній `PGDATA`** (ніколи не перезаписуйте живий прод без резерву!).
+2. **Зупинити PostgreSQL на тестовому/відновлюваному вузлі та підготувати каталог `PGDATA`** (для `pg_probackup` каталог має бути порожнім; `pgBackRest --delta` уміє відновлювати поверх існуючого каталогу; ніколи не перезаписуйте живий прод без резерву!).
 3. **Виконати відновлення до конкретної мітки часу (PITR)**:
    ```bash
    # Приклад через pgBackRest:
@@ -111,6 +111,19 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
 </TabItem>
 </Tabs>
+
+---
+
+## 5. Кіберстійкість бекапів (`3-2-1-1-0`), авто-верифікація та GameDays
+
+Головний фатальний ризик сучасних інцидентів — програми-шифрувальники, які знищують і production-вузли, і доступні мережеві шари з бекапами:
+
+- **Правило `3-2-1-1-0` та Immutability**:
+  - 3 копії даних, 2 різних типи носіїв, 1 копія поза основним майданчиком, **1 незмінна (immutable / WORM / `S3 Object Lock`) або air-gapped копія**, і **0 неперевірених помилок відновлення**.
+  - Не давайте обліковому запису prod-сервера прав на видалення (`DELETE`) чи шифрування архівів у сховищі — використовуйте pull-копіювання або WORM-політики S3.
+- **Автоматизована scheduled-верифікація Restore**:
+  - Налаштуйте регулярний job на ізольованому staging-сервері (`dbatools Test-DbaLastBackup` / `Restore-DbaDatabase` + `DBCC CHECKDB` для MS SQL або `pgbackrest restore` + `amcheck` для PostgreSQL) із вивантаженням метрик **`last_verified_restore_timestamp`** і **`verified_rto_seconds`** у Prometheus/Zabbix, а також автоматичним блокуванням регламентних завдань у відновленій тест-копії (`rac infobase update --scheduled-jobs-deny=on`).
+- **Квартальні GameDays**: раз на квартал перевіряйте керований failover (`patronictl switchover`, `AG failover`, виведення з ладу резервного вузла кластера 1С) до настання реальної аварії.
 
 ## Джерела
 

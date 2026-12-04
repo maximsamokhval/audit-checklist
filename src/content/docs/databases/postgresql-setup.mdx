@@ -29,7 +29,7 @@ CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 <Tabs>
 <TabItem label="Памʼять і планувальник">
 
-- **`shared_buffers`** — ~**25% загальної RAM** (для виділеного сервера БД із 64 ГБ ОЗУ — близько `16GB`; на Windows не завищуйте надмірно).
+- **`shared_buffers`** — ~**25% загальної RAM** (для виділеного сервера БД із 64 ГБ ОЗП — близько `16GB`; на Windows не завищуйте надмірно).
 - **`effective_cache_size`** — оцінка *сумарної* памʼяті, доступної для кешування даних ( **`shared_buffers` + файловий кеш ОС** ): зазвичай **50–75% від загальної RAM** сервера (наприклад, на виділеному сервері 64 ГБ — `48GB`).
 - **`work_mem`** — ліміт памʼяті **на одну операцію сортування/хешування**. Одна сесія 1С може виділити кілька блоків `work_mem`:
   - орієнтовна безпечна оцінка: `(RAM − shared_buffers − запас_ОС_4..8GB) / (max_connections × 2..4)`;
@@ -60,7 +60,7 @@ temp_file_limit = 32GB
 # 4. Послідовні та типові 1С-опції:
 standard_conforming_strings = on
 escape_string_warning = off
-# Таймаут на завіслу "idle in transaction" сесію (напр., після краху клієнта) — обережно погодьте з довгими фоновими!
+# Таймаут на завислу "idle in transaction" сесію (напр., після краху клієнта) — обережно погодьте з довгими фоновими!
 # idle_in_transaction_session_timeout = '30min'
 from_collapse_limit = 8
 join_collapse_limit = 8
@@ -105,7 +105,20 @@ autovacuum_analyze_scale_factor = 0.005
 </TabItem>
 </Tabs>
 
-## 3. Специфіка Linux vs Windows, HA та пулінг (`PgBouncer`)
+## 3. Сучасні можливості PostgreSQL 15–18+: `auto_explain`, `vacuum_buffer_usage_limit`, `amcheck`
+
+- **Захоплення фактичних планів у проді (`auto_explain`)**: `pg_stat_statements` не зберігає плани запитів. Щоб бачити реальні плани проблемних запитів 1С без відладчика, підключіть `auto_explain` (у `shared_preload_libraries` або через `LOAD 'auto_explain'` на сесію) із високим порогом:
+  ```ini
+  auto_explain.log_min_duration = '5s'     # НЕ ставте дрібний поріг (< 2s) без моніторингу розміру логів!
+  auto_explain.log_buffers = on
+  auto_explain.log_nested_statements = on  # важливо для функцій і пакетів 1С
+  ```
+- **Захист `shared_buffers` при `VACUUM` (`vacuum_buffer_usage_limit`, PG 16+)**: задайте кільцевий буфер (наприклад, `256MB–512MB`), щоб інтенсивний `autovacuum` великих регістрів не вимивав гарячі дані користувачів з оперативної памʼяті.
+- **PostgreSQL 17–18 та перевірка індексів**:
+  - У **PG 17** зʼявились вбудовані інкрементальні бекапи (`pg_basebackup --incremental` + `pg_combinebackup`) і покращений `streaming I/O`; у **PG 18** — асинхронний I/O (`io_method = worker` або `io_uring`) для прискорення `Seq Scan` та `VACUUM`.
+  - Регулярно перевіряйте фізичну цілісність B-Tree індексів без блокування запису розширенням **`amcheck`** (`SELECT bt_index_check(c.oid) ...`).
+
+## 4. Специфіка Linux vs Windows, HA та пулінг (`PgBouncer`)
 
 <Tabs>
 <TabItem label="Linux (рекомендовано для 1С + PG)">
@@ -123,7 +136,7 @@ autovacuum_analyze_scale_factor = 0.005
 </TabItem>
 </Tabs>
 
-## 4. Калькулятори та джерела
+## 5. Калькулятори та джерела
 
 - [PGTune](https://pgtune.leopard.in.ua/) — стартова точка (завжди доналаштовуйте `max_locks_per_transaction`, `jit`, `autovacuum` під профіль 1С).
 - [ИТС — Особенности использования PostgreSQL с 1С](https://its.1c.ru/db/metod8dev#browse:13:-1:1981:1987)

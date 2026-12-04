@@ -98,8 +98,8 @@ FROM sys.dm_os_memory_clerks
 GROUP BY [type]
 ORDER BY mb DESC;
 
-/* БЛОК 4: Активні важкі сесії + сплячі сесії з незакритими транзакціями */
-SELECT TOP (30)
+/* БЛОК 4: Активні важкі сесії (зокрема гігантські memory grants) + сплячі сесії з незакритими транзакціями */
+SELECT TOP (50)
     s.session_id,
     s.login_name,
     s.host_name,
@@ -120,7 +120,10 @@ OUTER APPLY sys.dm_exec_input_buffer(s.session_id, NULL) AS ib
 WHERE s.session_id <> @@SPID
   AND s.is_user_process = 1
   AND (r.session_id IS NOT NULL OR s.open_transaction_count > 0)
-ORDER BY s.open_transaction_count DESC, age_sec DESC;
+ORDER BY CASE WHEN COALESCE(r.granted_query_memory, 0) > 131072 THEN 0 ELSE 1 END,
+         s.open_transaction_count DESC,
+         grant_mb DESC,
+         age_sec DESC;
 
 /* БЛОК 5: Топ-5 найбільших планів з реальним розміром (обхід INT_MAX 2147483647) */
 ;WITH TopPlans AS (
@@ -267,20 +270,30 @@ ORDER BY rb.[timestamp] DESC;
    - Якщо причина `LOG_BACKUP` — негайно запустіть позачерговий **`BACKUP LOG`** на доступний диск (або мережеву шару). **Не переводьте бойову БД в `SIMPLE`** без розуміння, що це миттєво розриває ланцюжок логів для PITR!
    - Якщо причина `ACTIVE_TRANSACTION` — знайдіть `SPID` через `DBCC OPENTRAN` / Блок 4 (включаючи `sleeping` сесії з `open_transaction_count > 0`) і завершіть завислу транзакцію.
    - Якщо причина `AVAILABILITY_REPLICA` або `REPLICATION` — перевірте відсталу репліку Always On або зламану реплікацію.
-2. **Аварійне зростання `TempDB`**: перевірте, хто тримає `version_store` (довга транзакція при RCSI) або `user/internal objects`:
+2. **Аварійне зростання `TempDB`**: перевірте реально утримувані (не накопичувальні `alloc - dealloc`) обсяги та тривалість транзакцій для `version_store`:
    ```sql
-   SELECT
+   SELECT TOP (30)
        s.session_id,
        s.login_name,
-       tsu.user_objects_alloc_page_count * 8 / 1024 AS user_obj_mb,
-       tsu.internal_objects_alloc_page_count * 8 / 1024 AS internal_obj_mb,
+       CAST(tsu.user_objects_alloc_page_count - tsu.user_objects_dealloc_page_count AS BIGINT) * 8 / 1024 AS net_user_obj_mb,
+       CAST(tsu.internal_objects_alloc_page_count - tsu.internal_objects_dealloc_page_count AS BIGINT) * 8 / 1024 AS net_internal_obj_mb,
        DATEDIFF(MINUTE, at.transaction_begin_time, GETDATE()) AS tx_minutes
    FROM sys.dm_db_session_space_usage AS tsu
    JOIN sys.dm_exec_sessions AS s ON tsu.session_id = s.session_id
    LEFT JOIN sys.dm_tran_session_transactions AS tst ON s.session_id = tst.session_id
    LEFT JOIN sys.dm_tran_active_transactions AS at ON tst.transaction_id = at.transaction_id
-   WHERE (tsu.user_objects_alloc_page_count + tsu.internal_objects_alloc_page_count) > 0
-      OR at.transaction_begin_time IS NOT NULL
-   ORDER BY tx_minutes DESC, internal_obj_mb DESC;
+   WHERE s.is_user_process = 1
+     AND (
+         (tsu.user_objects_alloc_page_count - tsu.user_objects_dealloc_page_count)
+         + (tsu.internal_objects_alloc_page_count - tsu.internal_objects_dealloc_page_count) > 0
+         OR at.transaction_begin_time IS NOT NULL
+     )
+   ORDER BY tx_minutes DESC, net_internal_obj_mb DESC;
+
+   -- Хто тримає version store під RCSI (snapshot-транзакції):
+   SELECT session_id, elapsed_time_seconds, is_snapshot
+   FROM sys.dm_tran_active_snapshot_database_transactions
+   ORDER BY elapsed_time_seconds DESC;
    ```
+   *(Для SQL Server 2019+ **Accelerated Database Recovery (`ADR`)** вирішує обидві проблеми: забезпечує миттєвий rollback і переносить сховище версій із загального `TempDB` до Persistent Version Store конкретної БД.)*
 </Steps>

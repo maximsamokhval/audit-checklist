@@ -128,6 +128,10 @@ FROM tempdb.sys.dm_db_file_space_usage;
   ORDER BY database_name, [type];
   ```
 - **HA та DR**: конфігурація `Always On AG` / `FCI` та runbook відновлення PITR — у розділі [HA, Failover та DR (PITR)](/audit-checklist/monitoring/ha-and-dr/#2-ms-sql-server-always-on-ag-та-fci).
+- **Сучасні можливості движка SQL Server 2019–2025 для 1С**:
+  - **Accelerated Database Recovery (`ADR`)**: прискорює відкат довгих транзакцій (зокрема після `KILL`) до мілісекунд і не дає одній завислій транзакції блокувати обрізання `T-Log` (`ALTER DATABASE [Your1CBase] SET ACCELERATED_DATABASE_RECOVERY = ON;` — враховуйте місце під Persistent Version Store всередині БД).
+  - **Memory-Optimized TempDB Metadata** *(SQL 2019+)*: усуває вузькі місця метаданих `TempDB` при інтенсивному створенні тимчасових таблиць `tt*` (`ALTER SERVER CONFIGURATION SET MEMORY_OPTIMIZED TEMPDB_METADATA = ON;`, потребує перезапуску; у SQL 2022+ додатково зменшено конкуренцію на GAM/SGAM).
+  - **Contained Availability Groups** *(SQL 2022+)*: автоматично реплікують SQL-логіни та завдання SQL Server Agent всередині Availability Group.
 
 <div class="video-embed">
   <iframe

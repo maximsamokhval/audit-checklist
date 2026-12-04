@@ -11,13 +11,19 @@ interface ChecklistItem {
 interface Props {
 	storageKey: string;
 	title?: string;
+	stackTag?: 'common' | 'win' | 'linux' | 'mssql' | 'pg';
 	items: ChecklistItem[];
 }
 
-const { storageKey, title = 'Чекліст перевірки', items } = Astro.props;
+const { storageKey, title = 'Чекліст перевірки', stackTag = 'common', items } = Astro.props;
 ---
 
-<div class="audit-checklist not-content" data-audit-checklist data-storage-key={storageKey}>
+<div
+	class="audit-checklist not-content"
+	data-audit-checklist
+	data-storage-key={storageKey}
+	data-stack-tag={stackTag}
+>
 	<div class="audit-checklist__header">
 		<div class="audit-checklist__meta">
 			<div class="audit-checklist__title-row">
@@ -31,6 +37,9 @@ const { storageKey, title = 'Чекліст перевірки', items } = Astro
 		<div class="audit-checklist__actions">
 			<button type="button" class="audit-checklist__btn audit-checklist__btn--primary" data-action="copy">
 				Копіювати розділ (MD)
+			</button>
+			<button type="button" class="audit-checklist__btn" data-action="mark-na" title="Позначити всі пункти розділу як N/A">
+				Розділ N/A
 			</button>
 			<button type="button" class="audit-checklist__btn" data-action="reset">
 				Скинути
@@ -123,7 +132,8 @@ const { storageKey, title = 'Чекліст перевірки', items } = Astro
 		const severity = row.dataset.severity === 'critical' ? 'Критично' : 'Важливо';
 		const norm = row.dataset.norm ? ` *(Норма: ${row.dataset.norm})*` : '';
 		const noteInput = row.querySelector<HTMLInputElement>('[data-note-input]');
-		const note = noteInput?.value.trim() ? ` — **Факт:** ${noteInput.value.trim()}` : '';
+		const rawNote = noteInput?.value.trim().replace(/\r?\n/g, ' ') ?? '';
+		const note = rawNote ? ` — **Факт:** ${rawNote}` : '';
 
 		const mark = status === 'ok' ? 'x' : status === 'na' ? '-' : ' ';
 		const statusLabel =
@@ -149,6 +159,7 @@ const { storageKey, title = 'Чекліст перевірки', items } = Astro
 			const progressText = container.querySelector<HTMLElement>('[data-progress-text]');
 			const progressBar = container.querySelector<HTMLElement>('[data-progress-bar]');
 			const copyBtn = container.querySelector<HTMLButtonElement>('[data-action="copy"]');
+			const markNaBtn = container.querySelector<HTMLButtonElement>('[data-action="mark-na"]');
 			const resetBtn = container.querySelector<HTMLButtonElement>('[data-action="reset"]');
 			const titleText =
 				container.querySelector<HTMLElement>('.audit-checklist__title')?.textContent?.trim() ?? 'Чекліст';
@@ -245,6 +256,14 @@ const { storageKey, title = 'Чекліст перевірки', items } = Astro
 						cmdCopyBtn.textContent = 'Помилка';
 					}
 				});
+			});
+
+			markNaBtn?.addEventListener('click', () => {
+				rows.forEach((row) => {
+					row.dataset.status = 'na';
+				});
+				persist();
+				syncUI();
 			});
 
 			resetBtn?.addEventListener('click', () => {
