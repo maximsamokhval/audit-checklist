@@ -1,6 +1,41 @@
 ---
 title: "English: Solution Architecture & DB SRE"
 description: "Executive engineering profile of Maksym Samokhval — Enterprise Solution Architecture, MS SQL & PostgreSQL SRE, Cloud FinOps, IOPS Forensics, COBIT 5, ATAM, CI/CD, and Medallion Data Architecture."
+head:
+  - tag: title
+    content: "Maksym Samokhval — Enterprise Solution Architecture & DB SRE | CoreAudit"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Maksym Samokhval — Enterprise Solution Architecture & DB SRE | CoreAudit"
+  - tag: meta
+    attrs:
+      property: og:site_name
+      content: "CoreAudit — Solution Architecture & DB SRE"
+  - tag: meta
+    attrs:
+      property: og:locale
+      content: "en_US"
+  - tag: meta
+    attrs:
+      property: og:description
+      content: "15+ yrs in Enterprise IT: Enterprise Solution Architecture (Medallion, AMQP/Python, Azure, COBIT 5, ATAM) and MS SQL / PostgreSQL SRE & Cloud FinOps."
+  - tag: meta
+    attrs:
+      property: og:image
+      content: "https://maximsamokhval.github.io/audit-checklist/og-coreaudit-en.png"
+  - tag: meta
+    attrs:
+      property: og:image:alt
+      content: "Maksym Samokhval — Enterprise Solution Architect & DB SRE, CoreAudit"
+  - tag: meta
+    attrs:
+      name: twitter:image
+      content: "https://maximsamokhval.github.io/audit-checklist/og-coreaudit-en.png"
+  - tag: script
+    attrs:
+      type: application/ld+json
+    content: '{"@context":"https://schema.org","@type":"Person","name":"Maksym Samokhval","alternateName":"Максим Самохвал","jobTitle":"Enterprise Solution Architect & Database / SRE Lead","url":"https://maximsamokhval.github.io/audit-checklist/en/","sameAs":["https://www.linkedin.com/in/maximsamokhval/","https://github.com/maximsamokhval","https://t.me/i_samokhval","https://www.youtube.com/@maxim.samokhval"],"knowsAbout":["Enterprise Solution Architecture","Database Reliability Engineering","Microsoft SQL Server","PostgreSQL","Azure Cloud FinOps","Medallion Data Architecture","COBIT 5","ATAM","CI/CD","AMQP Integration"]}'
 ---
 
 import { Image } from 'astro:assets';
@@ -68,8 +103,18 @@ import authorPhoto from '../../../assets/images/author-samokhval.jpg';
     href="/audit-checklist/checklists/express-audit/"
   />
   <LinkCard
-    title="SRE Metrics, SLO & HA/DR (UA)"
-    description="Threshold counters, Always On AG, Patroni, PgBouncer, and PITR runbooks."
-    href="/audit-checklist/monitoring/ha-and-dr/"
+    title="Solution Architecture, ATAM & COBIT 5 (UA)"
+    description="Quality-attribute reviews, Medallion financial consolidation & governance."
+    href="/audit-checklist/architecture/solution-and-governance/"
+  />
+  <LinkCard
+    title="Async Integrations & CI/CD Gates (UA)"
+    description="Python/AMQP decoupling, idempotency, DLQ, SonarQube & release pipelines."
+    href="/audit-checklist/architecture/integrations-and-cicd/"
+  />
+  <LinkCard
+    title="Anonymized Production Cases (UA)"
+    description="MS SQL Error 701 OOM, Azure/Cloud IOPS throttling, ERP cascades & Medallion breakdowns."
+    href="/audit-checklist/cases/"
   />
 </CardGrid>

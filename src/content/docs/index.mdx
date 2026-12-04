@@ -11,10 +11,10 @@ head:
 template: splash
 hero:
   title: "Броня продакшену: аудит, SRE та тюнінг 1С і СУБД"
-  tagline: "Польовий стандарт інженера та аудитора: інтерактивні чеклісти з паспортизацією й експортом звітів українською, перевірені SQL/CLI-скрипти, шаблони logcfg.xml, HA/DR та runbook-и розбору інцидентів."
+  tagline: "Польовий стандарт інженера та архітектора: інтерактивні чеклісти з паспортизацією й знеособленим експортом звітів, SQL/CLI-діагностика 1С і СУБД, оцінка архітектури (ATAM/COBIT 5), HA/DR та runbook-и інцидентів."
   image:
     file: ../../assets/images/author-samokhval.jpg
-    alt: "Максим Самохвал — автор CoreAudit, архітектор інфраструктури 1С та СУБД"
+    alt: "Максим Самохвал — Solution Architect та Database/SRE Lead, автор CoreAudit"
   actions:
     - text: Почати експрес-аудит
       link: /audit-checklist/checklists/express-audit/
@@ -22,6 +22,10 @@ hero:
     - text: Аварійний triage (Runbooks)
       link: /audit-checklist/checklists/incident-triage/
       variant: secondary
+    - text: "English: SA & DB SRE"
+      link: /audit-checklist/en/
+      variant: minimal
+      icon: right-arrow
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
@@ -69,18 +73,30 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
     description="Порогові лічильники Windows/Linux/MS SQL/PG/rac, SLI/SLO й Error Budget, Always On AG, Patroni, PgBouncer і PITR."
     href="/audit-checklist/monitoring/ha-and-dr/"
   />
+  <LinkCard
+    title="Архітектура рішень (ATAM / COBIT 5 / Medallion)"
+    description="Оцінка компромісів (ATAM), Medallion-консолідація даних, асинхронні інтеграції (AMQP/API) та CI/CD quality gates."
+    href="/audit-checklist/architecture/solution-and-governance/"
+  />
+  <LinkCard
+    title="Знеособлені кейси продакшену"
+    description="Реальні сценарії Error 701 OOM, хмарного IOPS throttling, каскадів rphost/ЖР, розвʼязки ERP та CI/CD."
+    href="/audit-checklist/cases/"
+  />
+  <LinkCard
+    title="Про автора та Second Opinion"
+    description="15+ років досвіду Solution Architect & DB/SRE Lead, замовлення незалежного аудиту й прямі контакти."
+    href="/audit-checklist/about/"
+  />
+  <LinkCard
+    title="English Overview: Solution Architecture & DB SRE"
+    description="Vendor-neutral executive summary for global CTOs, VPs of Engineering, and platform teams."
+    href="/audit-checklist/en/"
+  />
 </CardGrid>
 
-## Базова методика розслідувань
+## Порядок роботи та Second Opinion
 
-Офіційний перелік даних для збору при технологічних проблемах 1С: [ИТС — Данные для расследования проблем](https://its.1c.ru/db/metod8dev#content:6005:hdoc).
-
-<div class="video-embed">
-  <iframe
-    src="https://www.youtube.com/embed/videoseries?list=PLLbbYbSDiWveSmG0dDKj_D5tVysv32mI6"
-    title="Плейлист: Технологічні питання та продуктивність 1С"
-    loading="lazy"
-    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-    allowfullscreen
-  ></iframe>
-</div>
+1. **Зафіксуйте факти за 30 хвилин**: відкрийте [Експрес-аудит сервера](/audit-checklist/checklists/express-audit/), запустіть read-only `One-Shot Express Collector` і заповніть паспорт системи.
+2. **Локалізуйте аварію без сліпого рестарту**: при інциденті використовуйте [Аварійний triage (Runbooks)](/audit-checklist/checklists/incident-triage/) або перегляньте типові патерни у [знеособлених кейсах](/audit-checklist/cases/).
+3. **Експортуйте знеособлений `.md` звіт**: прапорець **«Знеособити експорт»** автоматично приховує клієнта, IP та внутрішні хости — безпечно для внутрішнього розбору або запиту на [незалежний Second Opinion](/audit-checklist/about/#замовити-аудит--second-opinion).

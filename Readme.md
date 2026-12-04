@@ -10,7 +10,7 @@
 
 Контакт для звʼязку: [Telegram (@i_samokhval)](https://t.me/i_samokhval) · [Telegram-канал](https://t.me/+ZDmy_3OgSfswMDJi) · [LinkedIn](https://www.linkedin.com/in/maximsamokhval/)
 
-Репозиторій-агрегатор практичних чеклістів (з інтерактивним паспортом системи, захистом конфіденційності / знеособленням при експорті та зведеним Markdown-звітом), перевірених SQL/CLI-скриптів і SRE runbook-ів для аудиту й налаштування production-окруження 1С:Підприємство, ОС (Windows/Linux) та СУБД (MS SQL Server / PostgreSQL).
+Репозиторій-агрегатор практичних чеклістів (з інтерактивним паспортом системи, захистом конфіденційності / авто-маскируванням IP і хостів при експорті та зведеним Markdown-звітом), перевірених SQL/CLI-скриптів, архітектурних стандартів (`ATAM`, `COBIT 5`, `Medallion`, `AMQP`, `CI/CD`) і SRE runbook-ів для аудиту й налаштування production-окруження `1С:Підприємство`, ОС (`Windows`/`Linux`) та СУБД (`MS SQL Server` / `PostgreSQL`).
 
 - **English Executive Summary ([`/en/`](https://maximsamokhval.github.io/audit-checklist/en/))**: Enterprise Solution Architecture, MS SQL Server & PostgreSQL SRE, Cloud FinOps & Disk IOPS Forensics, COBIT 5 / ATAM / CI-CD / Medallion Architecture.
 
@@ -37,3 +37,4 @@ npm run preview
 - **Бази даних**: налаштування та діагностика MS SQL Server (5-фазний аудит RAM, PLE, `LOB_DATA` Buffer Pool, Query Store) і PostgreSQL (`max_locks_per_transaction`, `jit=off`, `autovacuum`, `pg_stat_statements`, `bloat`, `pg_blocking_pids`, XID wraparound).
 - **Технологічний журнал**: шаблони `logcfg.xml` для MS SQL і PostgreSQL, дампи, аналіз `dbpid`, тривалість транзакцій за ЖР, довідник подій і властивостей.
 - **SRE, HA/DR та моніторинг**: порогові метрики Windows/Linux/MS SQL/PostgreSQL/`rac`, модель SLI/SLO й Error Budget, архітектури HA (кластер 1С, Always On AG, Patroni + `PgBouncer`) та runbook-и PITR-відновлення.
+- **Архітектура та знеособлені кейси**: оцінка архітектури (`ATAM`), `COBIT 5` governance, консолідація даних `Medallion` (`Bronze/Silver/Gold`), асинхронні інтеграції (`Python` / `AMQP` / `API`), `CI/CD` quality gates та типові бойові кейси продакшену (`Error 701`, Cloud IOPS throttling, каскади 1С/ЖР).

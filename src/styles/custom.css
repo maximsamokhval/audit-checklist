@@ -16,7 +16,7 @@
 
 /* Компактний Hero і портрет автора на головній */
 .hero > img {
-	width: min(68%, 17.5rem);
+	width: min(50%, 12rem);
 	aspect-ratio: 1 / 1;
 	object-fit: cover;
 	object-position: center top;
@@ -82,6 +82,13 @@
 	font-size: 0.9rem;
 	color: var(--sl-color-gray-2);
 	margin: 0;
+}
+
+@media (max-width: 34rem) {
+	.author-card {
+		justify-content: center;
+		text-align: center;
+	}
 }
 
 /* Адаптивний контейнер для вбудованих YouTube-відео */
