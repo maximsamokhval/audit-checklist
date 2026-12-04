@@ -1,6 +1,6 @@
 ---
 title: "Про автора та Second Opinion"
-description: "Максим Самохвал — Solution Architect і Database/SRE Lead (MS SQL, PostgreSQL, highload ERP, Python/AMQP/Azure, Medallion, COBIT 5, ATAM) та відкрита база CoreAudit"
+description: "Максим Самохвал — Solution Architect і Database/SRE Lead (MS SQL, highload ERP, Python/AMQP/Azure, Medallion, COBIT 5, ATAM) та відкрита база CoreAudit"
 ---
 
 import { Image } from 'astro:assets';
@@ -10,7 +10,7 @@ import authorPhoto from '../../../assets/images/author-samokhval.jpg';
   <Image src={authorPhoto} width={192} height={192} alt="Максим Самохвал" class="author-card__avatar" />
   <div class="author-card__meta">
     <p class="author-card__name">Максим Самохвал</p>
-    <p class="author-card__role">Solution Architect · Database &amp; SRE Lead (MS SQL / PostgreSQL / Highload ERP)</p>
+    <p class="author-card__role">Solution Architect · Database &amp; SRE Lead (MS SQL · Highload ERP · Integrations)</p>
     <p class="author-card__bio">
       <strong>15+ років у корпоративному IT:</strong> BA &rarr; QA &amp; Load Testing &rarr; Head of Support &rarr; Head of R&amp;D (COBIT 5, ATAM) &rarr; Solution Architect та Database/SRE Lead. Практичний фокус: інтеграції на Python / AMQP / Azure, Medallion data architecture, високонавантажені ERP-контури та надійність СУБД.
     </p>
@@ -31,7 +31,7 @@ import authorPhoto from '../../../assets/images/author-samokhval.jpg';
 Якщо система працює на межі, команда застрягла в «гасінні пожеж» або потрібна незалежна перевірка перед запуском чи масштабуванням:
 
 - **Express Second Opinion за звітом CoreAudit**: пройдіть [Експрес-аудит сервера](/audit-checklist/checklists/express-audit/) або [Ввід у продакшен](/audit-checklist/checklists/production-readiness/), увімкніть знеособлення експорту (автоматично приховує клієнта, IP та хости) та надішліть `.md`-файл — допоможу локалізувати критичні ризики й пріоритети виправлень.
-- **Глибокий DB / Infrastructure Audit & Triage**: діагностика памʼяті й OOM у MS SQL Server (`Memory Clerks`, `PLE`, `LOB_DATA`, `TempDB`), розбір деградацій PostgreSQL (`Patroni`, `PgBouncer`, `bloat`, `autovacuum`, `XID`), аналіз IOPS/сховищ, HA/DR та оптимізація хмарних витрат (FinOps).
+- **Глибокий DB / Infrastructure Audit & Triage**: діагностика памʼяті й OOM у MS SQL Server (`Memory Clerks`, `PLE`, `LOB_DATA`, `TempDB`), розбір блокувань і деградацій кластера 1С (`rphost`, ЖР, ТЖ), аналіз IOPS/сховищ, HA/DR та оптимізація хмарних ресурсів.
 - **Архітектурне ревʼю (ATAM / COBIT 5 / Інтеграції)**: оцінка інтеграційних контурів (Python, AMQP, Azure), CI/CD-пайплайнів і data-архітектури (`Medallion`) без привʼязки до одного вендора — приклади з практики дивіться у [Знеособлених кейсах](/audit-checklist/cases/) та профільному розділі [English (/en/)](/audit-checklist/en/).
 
 > Потрібен Second Opinion? Переконайтесь у знеособленні паспорта та надішліть експортований `.md` на [maxim.samokhval@gmail.com](mailto:maxim.samokhval@gmail.com), у [Telegram (@i_samokhval)](https://t.me/i_samokhval) або через [LinkedIn](https://www.linkedin.com/in/maximsamokhval/).
