@@ -1,4 +1,6 @@
-# MS SQL. Настройка
+---
+title: "MS SQL. Настройка"
+---
 
 - [x] Установить дополнительное программное обеспечение
 - [x] Скрипты Brent Ozar в базу master [github репозиторий](https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit)
@@ -190,8 +192,9 @@ ORDER BY [Percent_Scan] ESC
 - [x] Создать отдельную базу данных
 - [x] Использовать Мастер настройки Data Collection
 
-!!! note 
-    **Важный отчет** : Server Activity History за 14 дней
+:::note
+**Важный отчет** : Server Activity History за 14 дней
+:::
 
 
 ## Настроить параллелизм в MS SQL Server
@@ -223,12 +226,13 @@ ORDER BY [Percent_Scan] ESC
 ```
 </details>
 
-!!! warning
-    - [x] Сбросить статистику после изменения настроек
-    ``` sql
-    DBCC SQLPERF (N'sys.dm_os_wait_stats', CLEAR);
-    GO
-    ```
+:::caution
+- [x] Сбросить статистику после изменения настроек
+``` sql
+DBCC SQLPERF (N'sys.dm_os_wait_stats', CLEAR);
+GO
+```
+:::
 
 ### Несколько ситуаций, при которых не стоит отключать распараллеливание:
 
@@ -360,20 +364,21 @@ diskspd -b8K -d180 -Sh -L -o32 -t6 -r -w75 -c15G -v f:\111\IO.dat f:\111\IO2.dat
 
 ```
 
-!!! info "Источники"
-     - [ИТС.Настройки Microsoft SQL Server для работы с 1С:Предприятием](https://its.1c.ru/db/metod8dev/content/5904/hdoc) В данной статье приводится описание действий по настройке Microsoft SQL Server. Можно использовать как check-list для контроля.
-     - [Регламентные операции на уровне СУБД для MS SQL Server](https://its.1c.ru/db/metod8dev/content/5837/hdoc) Инструкция по выполнению регламентных операций на уровне СУБД.
-     - [Высокая загрузка CPU на сервере СУБД MS SQL Server](https://its.1c.ru/db/metod8dev#content:5861:hdoc) Наблюдаем высокую загрузку CPU по счетчикам Processor Time на сервере СУБД c MS SQL Server. Что делать?
-     - [Анализируем ожидания с помощью динамического административного представления SQL](https://www.osp.ru/winitpro/2018/02/13054056)
-     - [gilev.ru "CXPACKET в топе по ожиданиям на MSSSQL"](http://www.gilev.ru/forum/viewtopic.php?f=18&t=1201&sid=a2f93a47336babab8f21cdf92d9c23fe)
-     - [CXPACKET](https://www.sqlskills.com/help/waits/cxpacket/)
-     - [DBCC SQLPERF](https://docs.microsoft.com/en-us/sql/t-sql/database-console-commands/dbcc-sqlperf-transact-sql?view=sql-server-ver15)
-     - [Troubleshooting the CXPACKET wait type in SQL Server](https://www.sqlshack.com/troubleshooting-the-cxpacket-wait-type-in-sql-server/)
-     - [Enabling Data Collector](https://youtu.be/x9citabVt2c)
-     - [Enable or Disable Data Collection](https://docs.microsoft.com/en-us/sql/relational-databases/data-collection/enable-or-disable-data-collection?view=sql-server-ver15)
-     - [improve-sql-server-io-performance](https://blog.waynesheffield.com/wayne/archive/2016/08/improve-sql-server-io-performance/)
-     - [KB2949751 - FIX: Access violation occurs when you run CHECKTABLE against the tables with clustered column store index in SQL Server 2014](https://support.microsoft.com/en-us/topic/kb2949751-fix-access-violation-occurs-when-you-run-checktable-against-the-tables-with-clustered-column-store-index-in-sql-server-2014-825d3ade-505c-57b6-2924-0f520686aadc)
-     - [Recommendations and Guidelines on configuring disk partitions for SQL Server](https://support.microsoft.com/en-us/topic/recommendations-and-guidelines-on-configuring-disk-partitions-for-sql-server-a25faa94-509f-370b-0975-ee0b26541aa9)
-     - [Диспетчер Хранилища Запросов в SQL Server 2016+ (он же Query Store) infostart.ru](https://infostart.ru/1c/articles/1054413/)
-     - [MSDN. Рекомендации по хранилищу запросов](https://docs.microsoft.com/ru-ru/sql/relational-databases/performance/best-practice-with-the-query-store?view=sql-server-ver15)
-     - [Служебная база обслуживания и мониторинга](https://github.com/YPermitin/SQLServerTools/tree/master/SQL-Server-Maintenance/Service-Database)
+:::note[Источники]
+ - [ИТС.Настройки Microsoft SQL Server для работы с 1С:Предприятием](https://its.1c.ru/db/metod8dev/content/5904/hdoc) В данной статье приводится описание действий по настройке Microsoft SQL Server. Можно использовать как check-list для контроля.
+ - [Регламентные операции на уровне СУБД для MS SQL Server](https://its.1c.ru/db/metod8dev/content/5837/hdoc) Инструкция по выполнению регламентных операций на уровне СУБД.
+ - [Высокая загрузка CPU на сервере СУБД MS SQL Server](https://its.1c.ru/db/metod8dev#content:5861:hdoc) Наблюдаем высокую загрузку CPU по счетчикам Processor Time на сервере СУБД c MS SQL Server. Что делать?
+ - [Анализируем ожидания с помощью динамического административного представления SQL](https://www.osp.ru/winitpro/2018/02/13054056)
+ - [gilev.ru "CXPACKET в топе по ожиданиям на MSSSQL"](http://www.gilev.ru/forum/viewtopic.php?f=18&t=1201&sid=a2f93a47336babab8f21cdf92d9c23fe)
+ - [CXPACKET](https://www.sqlskills.com/help/waits/cxpacket/)
+ - [DBCC SQLPERF](https://docs.microsoft.com/en-us/sql/t-sql/database-console-commands/dbcc-sqlperf-transact-sql?view=sql-server-ver15)
+ - [Troubleshooting the CXPACKET wait type in SQL Server](https://www.sqlshack.com/troubleshooting-the-cxpacket-wait-type-in-sql-server/)
+ - [Enabling Data Collector](https://youtu.be/x9citabVt2c)
+ - [Enable or Disable Data Collection](https://docs.microsoft.com/en-us/sql/relational-databases/data-collection/enable-or-disable-data-collection?view=sql-server-ver15)
+ - [improve-sql-server-io-performance](https://blog.waynesheffield.com/wayne/archive/2016/08/improve-sql-server-io-performance/)
+ - [KB2949751 - FIX: Access violation occurs when you run CHECKTABLE against the tables with clustered column store index in SQL Server 2014](https://support.microsoft.com/en-us/topic/kb2949751-fix-access-violation-occurs-when-you-run-checktable-against-the-tables-with-clustered-column-store-index-in-sql-server-2014-825d3ade-505c-57b6-2924-0f520686aadc)
+ - [Recommendations and Guidelines on configuring disk partitions for SQL Server](https://support.microsoft.com/en-us/topic/recommendations-and-guidelines-on-configuring-disk-partitions-for-sql-server-a25faa94-509f-370b-0975-ee0b26541aa9)
+ - [Диспетчер Хранилища Запросов в SQL Server 2016+ (он же Query Store) infostart.ru](https://infostart.ru/1c/articles/1054413/)
+ - [MSDN. Рекомендации по хранилищу запросов](https://docs.microsoft.com/ru-ru/sql/relational-databases/performance/best-practice-with-the-query-store?view=sql-server-ver15)
+ - [Служебная база обслуживания и мониторинга](https://github.com/YPermitin/SQLServerTools/tree/master/SQL-Server-Maintenance/Service-Database)
+:::

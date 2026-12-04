@@ -1,3 +1,7 @@
+---
+title: "MS SQL. Troubleshooting"
+---
+
 - [MS SQL. Troubleshooting](#ms-sql-troubleshooting)
   - [SQL Server Memory Buffer Pools](#sql-server-memory-buffer-pools)
   - [SQL Server Buffer Pool in action](#sql-server-buffer-pool-in-action)
