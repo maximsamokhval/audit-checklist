@@ -2,6 +2,88 @@
 	--sl-font-system: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* Аватар автора в шапці сайту (верхній лівий кут) */
+.site-title img {
+	width: 2rem;
+	height: 2rem;
+	border-radius: 9999px;
+	object-fit: cover;
+	object-position: center;
+	border: 1.5px solid color-mix(in srgb, var(--sl-color-accent) 60%, var(--sl-color-gray-4));
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+	flex-shrink: 0;
+}
+
+/* Компактний Hero і портрет автора на головній */
+.hero > img {
+	width: min(68%, 17.5rem);
+	aspect-ratio: 1 / 1;
+	object-fit: cover;
+	object-position: center top;
+	border-radius: 1.5rem;
+	border: 2px solid color-mix(in srgb, var(--sl-color-accent) 45%, var(--sl-color-gray-5));
+	box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.55);
+}
+
+@media (min-width: 50rem) {
+	.hero {
+		padding-block: clamp(2rem, 4.5vw, 4.75rem);
+	}
+
+	.hero > img {
+		width: min(100%, 19.5rem);
+	}
+}
+
+/* Картка автора на сторінці Про сайт */
+.author-card {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 1.25rem;
+	padding: 1.15rem 1.25rem;
+	margin: 0.5rem 0 1.5rem;
+	border: 1px solid var(--sl-color-gray-5);
+	border-left: 4px solid var(--sl-color-accent);
+	border-radius: 0.75rem;
+	background: var(--sl-color-bg-nav);
+}
+
+.author-card__avatar {
+	width: 6rem;
+	height: 6rem;
+	border-radius: 9999px;
+	object-fit: cover;
+	object-position: center top;
+	border: 2px solid color-mix(in srgb, var(--sl-color-accent) 60%, var(--sl-color-gray-4));
+	flex-shrink: 0;
+}
+
+.author-card__meta {
+	flex: 1 1 16rem;
+	min-width: 0;
+}
+
+.author-card__name {
+	font-size: 1.1rem;
+	font-weight: 700;
+	color: var(--sl-color-white);
+	margin: 0;
+}
+
+.author-card__role {
+	font-size: 0.88rem;
+	font-weight: 600;
+	color: var(--sl-color-text-accent);
+	margin: 0.15rem 0 0.45rem;
+}
+
+.author-card__bio {
+	font-size: 0.9rem;
+	color: var(--sl-color-gray-2);
+	margin: 0;
+}
+
 /* Адаптивний контейнер для вбудованих YouTube-відео */
 .video-embed {
 	position: relative;

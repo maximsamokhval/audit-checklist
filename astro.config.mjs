@@ -24,9 +24,13 @@ export default defineConfig({
 	},
 	integrations: [
 		starlight({
-			title: 'Аудит 1С та СУБД',
+			title: 'CoreAudit: 1С · СУБД',
+			logo: {
+				src: './src/assets/images/author-samokhval.jpg',
+				alt: 'Максим Самохвал',
+			},
 			description:
-				'Польовий довідник, інтерактивні чеклісти й runbook-и для аудиту, SRE та налаштування production-середовища 1С:Підприємство, MS SQL Server, PostgreSQL, Windows і Linux',
+				'CoreAudit — польовий стандарт і інтерактивні чеклісти для аудиту, SRE та налаштування production-середовища 1С:Підприємство, MS SQL Server, PostgreSQL, Windows і Linux',
 			defaultLocale: 'root',
 			locales: {
 				root: {

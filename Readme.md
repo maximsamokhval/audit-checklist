@@ -1,4 +1,4 @@
-# Чекліст аудиту, SRE та налаштування 1С / СУБД
+# CoreAudit: 1С · СУБД — аудит, SRE та налаштування
 
 ![Stars](https://img.shields.io/github/stars/maximsamokhval/audit-checklist?style=for-the-badge)
 ![Forks](https://img.shields.io/github/forks/maximsamokhval/audit-checklist?style=for-the-badge)

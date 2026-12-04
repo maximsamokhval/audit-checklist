@@ -1,0 +1,31 @@
+---
+title: "Про сайт"
+description: "Про проєкт CoreAudit: 1С · СУБД — відкритий польовий стандарт для аудиту, SRE та налаштування 1С, MS SQL, PostgreSQL, Windows і Linux"
+---
+
+import { Image } from 'astro:assets';
+import authorPhoto from '../../../assets/images/author-samokhval.jpg';
+
+<div class="author-card">
+  <Image src={authorPhoto} width={192} height={192} alt="Максим Самохвал" class="author-card__avatar" />
+  <div class="author-card__meta">
+    <p class="author-card__name">Максим Самохвал</p>
+    <p class="author-card__role">Solution Architect · 1С Performance &amp; SQL Server / PostgreSQL SRE</p>
+    <p class="author-card__bio">Автор та куратор <strong>CoreAudit</strong> — польового стандарту перевірки, налаштування та розслідування інцидентів у високонавантажених системах 1С:Підприємство і СУБД.</p>
+  </div>
+</div>
+
+**CoreAudit: 1С · СУБД** — відкритий польовий стандарт, інтерактивні чеклісти й runbook-и для швидкої перевірки та супроводу production-інфраструктури **1С:Підприємство**, **MS SQL Server**, **PostgreSQL**, **Windows Server** і **Linux**.
+
+## Принципи проєкту
+
+- **Без корпоративних секретів**: усі приклади та розбори інцидентів знеособлені й придатні для будь-якого production-контуру.
+- **Копіюй безпечно**: команди й SQL-скрипти адаптовані під актуальні версії ОС, 1С 8.3 та СУБД, з явними попередженнями проти застарілих і небезпечних операцій.
+- **Фокус на інцидентах, аудиті та SRE**: від 30-хвилинного експрес-аудиту з експортом звіту українською мовою до покрокових runbook-ів triage та PITR-відновлення.
+
+## Корисні посилання
+
+- Вихідний код та історія змін: [GitHub — maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
+- Повідомити про помилку або запропонувати правку: [GitHub Issues](https://github.com/maximsamokhval/audit-checklist/issues)
+- Зворотний звʼязок: [Telegram (@i_samokhval)](https://t.me/i_samokhval)
+- Профіль автора: [LinkedIn](https://www.linkedin.com/in/maximsamokhval/)
