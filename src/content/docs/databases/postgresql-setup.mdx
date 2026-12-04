@@ -57,8 +57,8 @@ jit = off
 # 3. Захист від переповнення диска runaway-сортуваннями/звітами (наприклад, 20–50 ГБ на запит):
 temp_file_limit = 32GB
 
-# 4. Послідовні та типові 1С-опції:
-standard_conforming_strings = on
+# 4. Обовʼязково для запитів 1С 8.3 (інакше сипатимуться помилки екранування "\" або зайві логи):
+standard_conforming_strings = off
 escape_string_warning = off
 # Таймаут на завислу "idle in transaction" сесію (напр., після краху клієнта) — обережно погодьте з довгими фоновими!
 # idle_in_transaction_session_timeout = '30min'
@@ -73,7 +73,7 @@ effective_io_concurrency = 200 # для SSD / NVMe
 
 <TabItem label="WAL та контрольні точки (Checkpoints)">
 
-- **`min_wal_size` / `max_wal_size`** — регулюють частоту контрольних точок (у сучасних версіях замінили застарілий `checkpoint_segments`). Для навантажених БД 1С: наприклад, `min_wal_size = 2GB`, `max_wal_size = 8GB..16GB`.
+- **`min_wal_size` / `max_wal_size`** — регулюють частоту контрольних точок (у сучасних версіях PostgreSQL 10–17+ замінили застарілі `checkpoint_segments`, а також `pg_xlog` → `pg_wal`, `pg_clog` → `pg_xact`, `recovery.conf` → `postgresql.conf` + `standby.signal`). Для навантажених БД 1С: наприклад, `min_wal_size = 2GB`, `max_wal_size = 8GB..16GB`.
 - **`checkpoint_timeout`** — **`15min`–`30min`**.
 - **`checkpoint_completion_target`** — **`0.9`** (у PG 14+ це значення за замовчуванням).
 - **`max_slot_wal_keep_size`** *(PG 13+)* — при реплікації обовʼязково обмежуйте утримання WAL неактивним слотом (напр. `50GB`), щоб падіння репліки не зупинило primary переповненням диска.

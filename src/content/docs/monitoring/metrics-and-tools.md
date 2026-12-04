@@ -51,6 +51,8 @@ import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 | `\SQLServer:General Statistics\Processes blocked` | У нормі близько **0**; алертити при тривалому блокуванні |
 | `\SQLServer:SQL Statistics\SQL Compilations/sec` | Орієнтир **≤ 10%** від `Batch Requests/sec`; `SQL Re-Compilations/sec` ≤ 10% від `Compilations/sec` |
 | `\SQLServer:Access Methods\Page Splits/sec` | Бажано **< 20%** від `Batch Requests/sec` |
+| `\SQLServer:Wait Statistics(*)\Log buffer waits` / `Log write waits` | Затримки запису журналу транзакцій — вказують на повільний том `.ldf` |
+| `\SQLServer:Locks(_Total)\Lock Timeouts/sec` і `Number of Deadlocks/sec` | Дедлоки прагнуть до **0**; зростання таймаутів корелює зі скаргами користувачів (`TTIMEOUT`) |
 | `\Process(rphost*)\Private Bytes` і `% Processor Time` | Baseline витоків памʼяті по кожному процесу 1С (з увімкненим `ProcessNameFormat = 2` у реєстрі) |
 | **1С `rac`**: `available-perfomance` / `sessions` / `locks` | Оцінка продуктивності робочих процесів, виявлення завислих сеансів (`blocked-by-dbms` / тривалі виклики), черги `BackgroundJob` |
 

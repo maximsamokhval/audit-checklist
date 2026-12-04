@@ -176,9 +176,10 @@ ORDER BY seq_tup_read DESC
 LIMIT 20;
 ```
 
-### Невикористовувані індекси (`idx_scan = 0`, перевіряти після тривалого аптайму)
+### Невикористовувані та дорогі в обслуговуванні індекси (перевіряти після тривалого аптайму)
 
 ```sql
+-- 1. Великі індекси з нульовим числом сканувань
 SELECT
     schemaname || '.' || relname AS table_name,
     indexrelname AS index_name,
@@ -189,6 +190,30 @@ WHERE idx_scan = 0
   AND pg_relation_size(indexrelid) > 10 * 1024 * 1024
 ORDER BY pg_relation_size(indexrelid) DESC
 LIMIT 25;
+
+-- 2. Дорогі в обслуговуванні індекси (багато INSERT/UPDATE/DELETE і дуже мало читань)
+SELECT
+    ui.schemaname || '.' || ui.relname AS table_name,
+    ui.indexrelname AS index_name,
+    pg_size_pretty(pg_relation_size(ui.indexrelid)) AS index_size,
+    ui.idx_scan,
+    (ut.n_tup_ins + ut.n_tup_upd + ut.n_tup_del) AS table_writes
+FROM pg_stat_user_indexes AS ui
+JOIN pg_stat_user_tables AS ut ON ui.relid = ut.relid
+WHERE pg_relation_size(ui.indexrelid) > 10 * 1024 * 1024
+  AND (ut.n_tup_ins + ut.n_tup_upd + ut.n_tup_del) > 10000
+  AND ui.idx_scan < 100
+ORDER BY table_writes DESC, pg_relation_size(ui.indexrelid) DESC
+LIMIT 25;
+
+-- 3. Розподіл shared_buffers по базах даних (вимагає розширення pg_buffercache)
+-- SELECT COALESCE(d.datname, '<shared/system>') AS db_name,
+--        count(*) * 8 / 1024 AS cached_mb,
+--        round(100.0 * count(*) / NULLIF(SUM(count(*)) OVER (), 0), 2) AS pct_of_shared_buffers
+-- FROM pg_buffercache AS b
+-- LEFT JOIN pg_database AS d ON b.reldatabase = d.oid
+-- GROUP BY d.datname
+-- ORDER BY cached_mb DESC;
 ```
 
 ### Розмір тимчасових таблиць 1С (`tt%`)

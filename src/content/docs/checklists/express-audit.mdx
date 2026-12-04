@@ -286,6 +286,14 @@ sudo -u postgres psql -c "SELECT datname, pg_size_pretty(pg_database_size(datnam
       norm: "is_auto_shrink_on = 0; is_percent_growth = 0; для тест/ЦУП = SIMPLE"
     },
     {
+      id: "mssql-health-config",
+      title: "Перевірено білд/CU, Collation (Cyrillic_General_CI_AS), CHECKSUM, Auto Close = 0, xp_cmdshell = 0 та VLF",
+      severity: "recommended",
+      detail: "Auto Close скидає кеші при кожному виході сесій; CHECKSUM ловить пошкодження сторінок; > 100–200 VLF у .ldf уповільнює рестарт і бекапи; застарілі -T1117/-T1118 і priority boost у SQL 2016+ не використовуються.",
+      command: "SELECT SERVERPROPERTY('ProductVersion') AS Ver, SERVERPROPERTY('ProductUpdateLevel') AS CU, SERVERPROPERTY('Collation') AS Coll;\nSELECT name, page_verify_option_desc, is_auto_close_on, is_auto_update_stats_async_on FROM sys.databases WHERE database_id > 4;\nSELECT COUNT(*) AS vlf_count FROM sys.dm_db_log_info(DB_ID());",
+      norm: "PAGE_VERIFY = CHECKSUM; AutoClose = 0; Cyrillic_General_CI_AS; xp_cmdshell = 0; vlf_count < 100"
+    },
+    {
       id: "mssql-maint",
       title: "Перевірено вік останніх бекапів (FULL / LOG), дату DBCC CHECKDB, Query Store та ADR",
       severity: "critical",

@@ -52,11 +52,11 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "win-perf-opt",
-      title: "Пріоритет розподілу CPU — фоновим службам (Background services) і перевірено PerfMon PID",
+      title: "Оптимізовано візуальні ефекти, CPU для Background services, BgInfo та PerfMon PID",
       severity: "recommended",
-      detail: "У SystemPropertiesPerformance задати Background services; для PerfMon увімкнути ProcessNameFormat = 2 (rphost_PID).",
+      detail: "У SystemPropertiesPerformance задати «Adjust for best performance» і «Background services»; розрізняти кольором BgInfo на Prod vs Test; увімкнути ProcessNameFormat = 2 (rphost_PID).",
       command: "reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\PerfProc\\Performance\" /v ProcessNameFormat /t REG_DWORD /d 2 /f",
-      norm: "Background services активовано; ProcessNameFormat = 2"
+      norm: "Best performance + Background services активовано; ProcessNameFormat = 2; BgInfo маркує Prod"
     },
     {
       id: "win-net-ipv4",
@@ -195,12 +195,20 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
       norm: "locked_page_allocations_kb > 0; у ERRORLOG: Instant File Initialization enabled"
     },
     {
-      id: "sql-agent-trace",
-      title: "Служба SQL Server Agent запущена автоматично; додані прапори трасування 3226 і 1222",
+      id: "sql-collation-health",
+      title: "Collation Cyrillic_General_CI_AS, вимкнені Named Pipes і xp_cmdshell, CHECKSUM, Auto Close = 0 та БД model",
       severity: "critical",
-      detail: "Додавайте -T3226 та -T1222 окремими рядками у Startup Parameters (Configuration Manager).",
+      detail: "Для БД увімкнено PAGE_VERIFY = CHECKSUM, AUTO_CLOSE = OFF, RCSI та Auto Update Statistics Async (для OLTP); БД model пресайзнуто під 1–10 ГБ з кроком 512 МБ.",
+      command: "SELECT SERVERPROPERTY('Collation') AS Coll, SERVERPROPERTY('ProductUpdateLevel') AS CU;\nSELECT name, page_verify_option_desc, is_auto_close_on, is_read_committed_snapshot_on FROM sys.databases WHERE database_id > 4;",
+      norm: "Cyrillic_General_CI_AS; Named Pipes off; xp_cmdshell = 0; CHECKSUM; AutoClose = 0"
+    },
+    {
+      id: "sql-agent-trace",
+      title: "SQL Server Agent запущено автоматично; додані прапори 3226 і 1222 (без priority boost / глобального 1211)",
+      severity: "critical",
+      detail: "Додавайте -T3226 та -T1222 окремими рядками у Startup Parameters. Не вмикайте priority boost; у SQL 2016+ -T1117/-T1118 не потрібні, а замість -T4199 використовуйте QUERY_OPTIMIZER_HOTFIXES.",
       command: "DBCC TRACESTATUS (3226, 1222);",
-      norm: "Agent = Automatic + Running; Global = 1 для TF 3226 та 1222"
+      norm: "Agent = Automatic + Running; Global = 1 для TF 3226 та 1222; priority boost = 0"
     },
     {
       id: "sql-mem-errorlog",
@@ -227,16 +235,16 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "sql-alerts-mail",
-      title: "Налаштовано Database Mail та SQL Agent Alerts на severity 16–25, а також помилки 823, 824, 825",
+      title: "Налаштовано Database Mail, Fail-safe Operator та Alerts на severity 16–25, помилки 823/824/825 і збої Job",
       severity: "critical",
-      detail: "Коди 823/824/825 сигналізують про апаратний або дисковий збій — алерт має надходити миттєво.",
-      norm: "Тестовий лист DBMail доставлено, алерти активні"
+      detail: "Коди 823/824/825 сигналізують про апаратний або дисковий збій — алерт має надходити миттєво; оператор привʼязаний також до падіння Maintenance Plans.",
+      norm: "Тестовий лист DBMail доставлено, Fail-safe Operator і алерти активні"
     },
     {
       id: "sql-maintenance-ha",
-      title: "Розгорнуто регламенти (Ola Hallengren: бекапи, CHECKDB, індекси/статистика) та перевірено AG/PITR",
+      title: "Розгорнуто регламенти (Ola Hallengren: FULL+DIFF+T-Log, CHECKDB, індекси) та перевірено AG/PITR",
       severity: "critical",
-      detail: "Для Always On AG перевірте WSFC Witness, MultiSubnetFailover та синхронізацію логінів/джобів між репліками.",
+      detail: "Для великих БД: щотижневий FULL + щоденний DIFF + частий T-Log. Для Always On AG перевірте WSFC Witness, MultiSubnetFailover та синхронізацію логінів/джобів між репліками.",
       norm: "Завдання працюють за розкладом; тестове PITR-відновлення підтвердило RTO"
     }
   ]}
@@ -305,8 +313,9 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "mon-tools",
-      title: "Встановлено sp_WhoIsActive + First Responder Kit (MS SQL) / pgBadger (PG)",
+      title: "Встановлено sp_WhoIsActive + First Responder Kit + XEvents (MS SQL) / pgBadger (PG)",
       severity: "recommended",
+      detail: "Для трасування на проді MS SQL використовуйте Extended Events (.xel) замість застарілого GUI SQL Profiler.",
       norm: "Доступні в master/DBAtools або на хості супроводу"
     },
     {

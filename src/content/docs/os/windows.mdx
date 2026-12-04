@@ -20,7 +20,10 @@ powercfg /query SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX
 powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
 ```
 
-У властивостях системи (`SystemPropertiesPerformance.exe` → Advanced) пріоритет розподілу часу процесора виставте на **Background services**.
+У властивостях системи (`SystemPropertiesPerformance.exe` → **Visual Effects** і **Advanced**):
+- На вкладці **Visual Effects** виберіть **Adjust for best performance** (вимикає зайву анімацію інтерфейсу).
+- На вкладці **Advanced** пріоритет розподілу часу процесора виставте на **Background services**.
+- У хмарних ВМ перевіряйте, що файл підкачки (`pagefile.sys`) має фіксований розмір на швидкому томі, а на рівні гіпервізора немає динамічного урізання памʼяті (memory ballooning / overcommit).
 
 ## 2. Диски для БД (64 КБ) та виключення антивіруса
 
@@ -35,13 +38,13 @@ Get-CimInstance Win32_Volume -Filter "DriveLetter='D:'" | Select-Object DriveLet
 ```
 
 <Aside type="caution" title="Windows Defender / EDR та антивірус">
-Не вимикайте захист наосліп без компенсуючих заходів. Додайте до **виключень реального моніторингу**:
+Не видаляйте й не вимикайте захист наосліп (у застарілих Excel-чеклістах іноді трапляється порада «видалити Windows Defender», хоча навіть першоджерела на кшталт Red9 рекомендують саме **налаштування виключень**). Додайте до **виключень реального моніторингу**:
 - каталоги й файли БД (`.mdf`, `.ndf`, `.ldf`, каталоги PostgreSQL, папки бекапів);
 - каталог кластера 1С (`srvinfo`) і каталоги ТЖ/дампів;
 - процеси `sqlservr.exe`, `postgres.exe`, `ragent.exe`, `rmngr.exe`, `rphost.exe`, `ras.exe`.
 </Aside>
 
-Для критичних production-серверів переведіть оновлення Windows у контрольований режим (установка лише в погоджене сервісне вікно без раптових автоперезавантажень).
+Для критичних production-серверів встановіть актуальні оновлення ОС і накопичувальні патчі SQL Server (CU), після чого переведіть Windows Update у контрольований режим (перевірка без раптових автоперезавантажень — установка суворо в погоджене сервісне вікно).
 
 ## 3. Пріоритет IPv4 над IPv6
 
@@ -125,6 +128,7 @@ sc create %SrvcName% binPath= %BinPath% start= auto displayname= %Description%
   ```powershell
   choco install sysinternals -y
   ```
+  *(Практичний стандарт безпеки експлуатації: налаштуйте **`BgInfo`** із різним кольором тла робочого столу — наприклад, **червоним/попереджувальним на Prod** і **зеленим на Pre-Prod/Test**, щоб адміністратор не переплутав сервери під час інциденту.)*
 - **OneScript** та менеджер версій `ovm`: [oscript.io/downloads](https://oscript.io/downloads) / [ovm на GitHub](https://github.com/oscript-library/ovm/releases).
 
 ## 7. Performance Monitor (PerfMon), `typeperf` та `logman`

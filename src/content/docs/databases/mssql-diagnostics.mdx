@@ -232,6 +232,172 @@ CROSS APPLY sys.dm_exec_query_plan(ms.plan_handle) AS qp;
 Колонка `size_in_bytes` у `sys.dm_exec_cached_plans` має тип `INT` (стеля `2 147 483 647` байт = 2 ГБ). Якщо гігантський план перевищує 2 ГБ, у DMV видно лише `2 147 483 647`, а реальне споживання памʼяті дивіться в `sys.dm_os_memory_cache_entries` (`pages_kb`, тип `bigint`) за `memory_object_address` — див. Блок 5 в [Аварійному triage](/audit-checklist/checklists/incident-triage/#one-shot-triage-script-запуск-одним-натисканням-f5).
 </Aside>
 
+### Здоровʼя екземпляра, навантаження по БД та VLF (Health Check)
+
+<details>
+  <summary>Експрес-чек екземпляра: білд/CU, CHECKSUM, Auto Close/Shrink, xp_cmdshell та VLF поточної БД</summary>
+
+```sql
+-- 1. Точний білд/CU, Collation та стан xp_cmdshell
+SELECT
+    SERVERPROPERTY('MachineName') AS [MachineName],
+    SERVERPROPERTY('ProductVersion') AS [ProductVersion],
+    SERVERPROPERTY('ProductLevel') AS [ProductLevel],
+    SERVERPROPERTY('ProductUpdateLevel') AS [CU_Level],
+    SERVERPROPERTY('Edition') AS [Edition],
+    SERVERPROPERTY('Collation') AS [InstanceCollation];
+
+SELECT name, value_in_use
+FROM sys.configurations
+WHERE name IN (N'xp_cmdshell', N'priority boost', N'remote admin connections');
+
+-- 2. Перевірка ризикових властивостей баз (має бути CHECKSUM, AutoClose=0, AutoShrink=0)
+SELECT name,
+       page_verify_option_desc,
+       is_auto_close_on,
+       is_auto_shrink_on,
+       is_read_committed_snapshot_on,
+       is_auto_update_stats_async_on
+FROM sys.databases
+WHERE database_id > 4;
+
+-- 3. Кількість VLF у журналі транзакцій поточної БД (SQL 2016 SP2+; норма < 50–100)
+SELECT COUNT(*) AS vlf_count,
+       SUM(CASE WHEN vlf_active = 1 THEN 1 ELSE 0 END) AS active_vlfs,
+       CAST(SUM(vlf_size_mb) AS DECIMAL(12, 2)) AS total_log_mb
+FROM sys.dm_db_log_info(DB_ID());
+```
+
+</details>
+
+<details>
+  <summary>Розподіл CPU та фізичних читань з диска по базах даних (виявляє «шумних» сусідів і тест-копії)</summary>
+
+```sql
+-- Хто з баз (включно з тестовими на одному екземплярі) споживає найбільше CPU за кешованими планами
+WITH DB_CPU_Stats AS (
+    SELECT
+        pa.DatabaseID,
+        DB_NAME(pa.DatabaseID) AS [Database Name],
+        SUM(qs.total_worker_time / 1000) AS [CPU_Time_Ms]
+    FROM sys.dm_exec_query_stats AS qs WITH (NOLOCK)
+    CROSS APPLY (
+        SELECT CONVERT(INT, value) AS [DatabaseID]
+        FROM sys.dm_exec_plan_attributes(qs.plan_handle)
+        WHERE attribute = N'dbid'
+    ) AS pa
+    GROUP BY pa.DatabaseID
+)
+SELECT TOP (20)
+    [Database Name],
+    [CPU_Time_Ms],
+    CAST([CPU_Time_Ms] * 1.0 / NULLIF(SUM([CPU_Time_Ms]) OVER (), 0) * 100.0 AS DECIMAL(5, 2)) AS [CPU_Percent]
+FROM DB_CPU_Stats
+WHERE DatabaseID <> 32767
+ORDER BY [CPU_Time_Ms] DESC;
+
+-- Фізичні читання з диска по базах (виявляє БД, що вимивають Buffer Pool)
+WITH DB_Reads_Stats AS (
+    SELECT
+        pa.DatabaseID,
+        DB_NAME(pa.DatabaseID) AS [Database Name],
+        SUM(qs.total_physical_reads) AS [Physical_Reads]
+    FROM sys.dm_exec_query_stats AS qs WITH (NOLOCK)
+    CROSS APPLY (
+        SELECT CONVERT(INT, value) AS [DatabaseID]
+        FROM sys.dm_exec_plan_attributes(qs.plan_handle)
+        WHERE attribute = N'dbid'
+    ) AS pa
+    GROUP BY pa.DatabaseID
+)
+SELECT TOP (20)
+    [Database Name],
+    [Physical_Reads],
+    CAST([Physical_Reads] * 1.0 / NULLIF(SUM([Physical_Reads]) OVER (), 0) * 100.0 AS DECIMAL(5, 2)) AS [Reads_Percent]
+FROM DB_Reads_Stats
+WHERE DatabaseID <> 32767
+ORDER BY [Physical_Reads] DESC;
+```
+
+</details>
+
+<details>
+  <summary>Дорогі в обслуговуванні індекси поточної БД (багато записів/оновлень і мало читань)</summary>
+
+```sql
+-- Індекси, які гальмують INSERT/UPDATE/DELETE у документах 1С, але рідко допомагають SELECT
+SELECT TOP (30)
+    OBJECT_NAME(s.[object_id]) AS [Table Name],
+    i.name AS [Index Name],
+    i.type_desc,
+    (s.user_updates + s.system_updates) AS [Total Writes],
+    (s.user_seeks + s.user_scans + s.user_lookups) AS [Total Reads],
+    (s.user_updates + s.system_updates) - (s.user_seeks + s.user_scans + s.user_lookups) AS [Write Overhead]
+FROM sys.dm_db_index_usage_stats AS s WITH (NOLOCK)
+JOIN sys.indexes AS i WITH (NOLOCK)
+    ON s.[object_id] = i.[object_id] AND s.index_id = i.index_id
+WHERE s.database_id = DB_ID()
+  AND OBJECTPROPERTY(s.[object_id], 'IsUserTable') = 1
+  AND i.is_primary_key = 0
+  AND i.is_unique_constraint = 0
+  AND (s.user_updates + s.system_updates) > (s.user_seeks + s.user_scans + s.user_lookups)
+ORDER BY [Write Overhead] DESC;
+```
+
+</details>
+
+<details>
+  <summary>Активні довгі транзакції з 1C connectID та XML-планом запиту (без SQL Profiler)</summary>
+
+```sql
+-- Показує відкриті транзакції, сеансовий connectID (для зіставлення з консоллю/rac 1С) і поточний план
+SELECT
+    ST.session_id AS [1C_connectID],
+    R.blocking_session_id,
+    DB_NAME(R.database_id) AS [DatabaseName],
+    DATEDIFF(SECOND, AT.transaction_begin_time, GETDATE()) AS [Tx_Age_Sec],
+    R.wait_type,
+    R.wait_time AS [Wait_Ms],
+    SUBSTRING(QT.text, (R.statement_start_offset / 2) + 1,
+        ((CASE R.statement_end_offset WHEN -1 THEN DATALENGTH(QT.text) ELSE R.statement_end_offset END - R.statement_start_offset) / 2) + 1) AS [Running_Statement],
+    CAST(TP.query_plan AS XML) AS [Query_Plan]
+FROM sys.dm_tran_active_transactions AS AT
+JOIN sys.dm_tran_session_transactions AS ST ON AT.transaction_id = ST.transaction_id
+LEFT JOIN sys.dm_exec_requests AS R ON ST.session_id = R.session_id
+OUTER APPLY sys.dm_exec_sql_text(R.sql_handle) AS QT
+OUTER APPLY sys.dm_exec_text_query_plan(R.plan_handle, R.statement_start_offset, R.statement_end_offset) AS TP
+WHERE ST.session_id > 50
+  AND AT.transaction_type <> 2
+ORDER BY [Tx_Age_Sec] DESC;
+```
+
+</details>
+
+<details>
+  <summary>Extended Events (XEvents) замість застарілого SQL Profiler: перехоплення запитів > 1 сек у файл .xel</summary>
+
+```sql
+-- Безпечне фонове трасування повільних запитів (> 1 с) на виділений несистемний том D:\Traces
+CREATE EVENT SESSION [1C_Slow_Queries] ON SERVER
+ADD EVENT sqlserver.rpc_completed(
+    ACTION(sqlserver.client_app_name, sqlserver.database_name, sqlserver.session_id, sqlserver.username)
+    WHERE ([duration] >= 1000000)),
+ADD EVENT sqlserver.sql_batch_completed(
+    ACTION(sqlserver.client_app_name, sqlserver.database_name, sqlserver.session_id, sqlserver.username)
+    WHERE ([duration] >= 1000000))
+ADD TARGET package0.event_file(
+    SET filename = N'D:\Traces\1C_Slow_Queries.xel',
+        max_file_size = 500,
+        max_rollover_files = 5)
+WITH (MAX_MEMORY = 4096 KB, EVENT_RETENTION_MODE = ALLOW_SINGLE_EVENT_LOSS, MAX_DISPATCH_LATENCY = 5 SECONDS);
+GO
+-- Запуск і зупинка сесії:
+-- ALTER EVENT SESSION [1C_Slow_Queries] ON SERVER STATE = START;
+-- ALTER EVENT SESSION [1C_Slow_Queries] ON SERVER STATE = STOP;
+```
+
+</details>
+
 ---
 
 ## 3. Аудит реальної утилізації памʼяті (методика перед скороченням RAM)
@@ -436,5 +602,7 @@ INNER JOIN (
 ## Джерела
 
 - [ИТС — Высокая загрузка CPU на сервере MS SQL](https://its.1c.ru/db/metod8dev#content:5861:hdoc)
+- [Red9 — SQL Server Database Health Check Checklist](https://red9.com/blog/sql-server-database-health-check-checklist/)
+- [sp_WhoIsActive — Adam Machanic](http://whoisactive.com/)
 - [SQLskills — Довідник очікувань CXPACKET](https://www.sqlskills.com/help/waits/cxpacket/)
 - [Microsoft Learn — Troubleshoot out of memory issues](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-issues)

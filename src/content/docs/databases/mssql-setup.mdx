@@ -7,20 +7,24 @@ import { Aside } from '@astrojs/starlight/components';
 
 Чекліст параметрів екземпляра **Microsoft SQL Server (2016–2022+)** при введенні в експлуатацію або технологічному аудиті баз `1С:Підприємство`.
 
-## 1. Підготовка дисків та облікового запису служби
+## 1. Підготовка дисків, інсталяція та протоколи служби
 
-- Розмістіть файли даних (`.mdf`, `.ndf`), журнали транзакцій (`.ldf`) і `TempDB` на окремих логічних/фізичних томах.
+- **Розділення дисків (особливо критично у хмарах та віртуалізації)**: розмістіть файли даних (`.mdf`, `.ndf` — випадковий I/O), журнали транзакцій (`.ldf` — послідовний запис, найнижча latency `≤ 2–5 мс`) і `TempDB` на окремих логічних/фізичних томах або незалежних пулах дисків із фіксованими IOPS (без залежності від вичерпних хмарних burst-кредитів).
 - Розмір кластера NTFS для всіх томів SQL Server — **64 КБ** (перевірка без залежності від мови ОС — у [налаштуванні Windows](/audit-checklist/os/windows/#2-диски-для-бд-64-кб-та-виключення-антивіруса)).
+- **Колація екземпляра (Collation)**: для типових баз 1С обирайте **`Cyrillic_General_CI_AS`** при інсталяції (зміна collation на рівні екземпляра після розгортання вкрай трудомістка).
+- **Аутентифікація, аудит та безпека**: режим **Mixed Mode**, аудит входів **Failed logins only**, вимкнений **`xp_cmdshell`** (`0`) та принцип мінімальних прав (`sysadmin` лише DBA і службовій необхідності).
+- **Мережеві протоколи** (*SQL Server Configuration Manager*): залиште увімкненим **`TCP/IP`** (а **`Shared Memory`** — лише якщо 1С та SQL працюють на одному хості), застарілий **`Named Pipes`** вимкніть.
+- **Системна БД `model` (шаблон для нових баз)**: перед масовим створенням баз збільште `modeldev` (наприклад, `1–10 ГБ`) і `modellog` (`1–2 ГБ`) із фіксованим кроком авторосту **`512 МБ`**, щоб нові бази не починали життя з десятків дрібних авторостів і фрагментації VLF.
 - Видайте обліковому запису служби `MSSQLSERVER` дві обовʼязкові привілеї Windows (`secpol.msc` → Local Policies → User Rights Assignment):
   1. **Lock pages in memory (`LPIM`)** — захищає Buffer Pool від витіснення у файл підкачки ОС.
-  2. **Perform volume maintenance tasks (`IFI`, Instant File Initialization)** — миттєве виділення місця при створенні й авторості `.mdf`/`.ndf` і `TempDB` (на `.ldf` не поширюється).
+  2. **Perform volume maintenance tasks (`IFI`, Instant File Initialization)** — миттєве виділення місця при створенні й авторості `.mdf`/`.ndf` і `TempDB` (на `.ldf` не поширюється). Швидкий практичний тест IFI на новому сервері: створення тестової БД із файлом даних `5 GB` при активному IFI завершується за **1–2 секунди** (після тесту БД видалити).
 - Служба **SQL Server Agent** має бути в режимі `Automatic` та запущена.
 
 ## 2. Памʼять екземпляра (`Min / Max Server Memory`)
 
-За замовчуванням `max server memory (MB)` дорівнює `2147483647` (уся памʼять), що призводить до голодування ОС і свопінгу.
+За замовчуванням `max server memory (MB)` дорівнює `2147483647` (уся памʼять), що призводить до голодування ОС і свопінгу (особливо руйнівно на хмарних ВМ із повільним мережевим сховищем).
 
-- **Правило**: залишайте ОС мінімум **6–8 ГБ** (плюс памʼять під сусідні процеси, якщо вони є на хості; при суміщенні 1С + SQL розраховуйте бюджет RAM окремо під `rphost` і `sqlservr.exe`).
+- **Правило**: залишайте ОС мінімум **6–8 ГБ** (плюс **повний розрахунковий бюджет під `rphost`** і сусідні процеси, якщо 1С та SQL суміщені на одному хості; перевірте відсутність динамічного overcommit / ballooning RAM на гіпервізорі).
 
 ```sql
 EXEC sys.sp_configure N'show advanced options', 1;
@@ -36,8 +40,8 @@ RECONFIGURE;
 Для баз 1С з версіонуванням (`RCSI`) і тимчасовими таблицями `TempDB` несе високе навантаження:
 
 - **Кількість файлів даних**: по 1 файлу на логічне ядро до **8 файлів** (якщо ядер > 8 — почніть із 8 файлів і збільшуйте лише при підтвердженому `PAGELATCH_*` на `2:1:1`/`2:1:3`).
-- **Однаковий розмір**: задайте рівний початковий розмір та фіксований крок авторосту в МБ (`is_percent_growth = 0`) для всіх файлів даних.
-- **Журнал транзакцій `TempDB`**: один `.ldf` файл достатнього початкового розміру.
+- **Однаковий розмір та розрахунок під диск**: задайте рівний початковий розмір та фіксований крок авторосту в МБ (`is_percent_growth = 0`) для всіх файлів даних. Якщо `TempDB` винесено на **виділений фізичний/логічний диск** — попередньо розподіліть основний обсяг диска рівними частинами між файлами даних (залишивши запас під `templog.ldf` і з мінімальним ризиком фрагментації від частих авторостів); якщо диск спільний із іншими БД — задайте адекватний початковий розмір і фіксований крок авторосту (наприклад, `256–512 МБ`) із моніторингом вільного місця.
+- **Журнал транзакцій `TempDB`**: один `.ldf` файл достатнього початкового розміру (зазвичай `1–10+ ГБ`, авторост `512 МБ`).
 
 ## 4. Паралелізм (`MAXDOP` і `Cost Threshold for Parallelism`)
 
@@ -66,19 +70,31 @@ RECONFIGURE;
 - Регламентні операції обслуговування індексів і новий механізм реструктуризації великих таблиць 1С суттєво прискорюються при паралелізмі.
 - Детальніше див. [MS SQL: Діагностика і памʼять](/audit-checklist/databases/mssql-diagnostics/#очікування-cxpacket-і-паралелізм).
 
-## 5. Версіонування рядків (`READ_COMMITTED_SNAPSHOT`) і Query Store
+## 5. Властивості БД (`RCSI`, `CHECKSUM`, статистика) та Query Store
 
-Для роботи 1С із керованими блокуваннями має бути увімкнене версіонування (`RCSI`): читачі читають узгоджену версію рядка з `version store` у `TempDB` і не блокують запис. Також у SQL Server 2016–2022+ вмикайте **Query Store** для ретроспективного аналізу регресії планів:
+Для роботи 1С із керованими блокуваннями має бути увімкнене версіонування (`RCSI`): читачі читають узгоджену версію рядка з `version store` у `TempDB` і не блокують запис. Також у SQL Server 2016–2022+ вмикайте **Query Store** для ретроспективного аналізу регресії планів і перевірте критичні параметри цілісності кожної бази:
+
+- **`PAGE_VERIFY = CHECKSUM`**: обовʼязково замість `NONE`/`TORN_PAGE_DETECTION`, щоб пошкодження блоків на диску негайно ловилися як помилки `823`/`824`.
+- **`Auto Close = False`** і **`Auto Shrink = False`**: увімкнений `Auto Close` викидає БД із памʼяті й скидає кеші після виходу останнього сеансу.
+- **`Auto Update Statistics Asynchronously = True`**: для інтерактивної OLTP-роботи 1С не змушує користувацький сеанс чекати завершення перерахунку статистики (виняток — масові пакетні/ETL-завантаження, де актуальність статистики важливіша перед наступним кроком).
 
 ```sql
--- Перевірка статусу RCSI, Query Store та рівня сумісності
-SELECT name, snapshot_isolation_state_desc, is_read_committed_snapshot_on,
-       is_query_store_on, compatibility_level
+-- Перевірка статусу RCSI, Query Store, CHECKSUM, Auto Close/Shrink та сумісності
+SELECT name,
+       snapshot_isolation_state_desc,
+       is_read_committed_snapshot_on,
+       page_verify_option_desc,
+       is_auto_close_on,
+       is_auto_shrink_on,
+       is_auto_update_stats_async_on,
+       is_query_store_on,
+       compatibility_level
 FROM sys.databases
 WHERE database_id > 4;
 
 -- Увімкнення RCSI (УВАГА: WITH ROLLBACK IMMEDIATE перерве всі поточні підключення! Виконувати у сервісне вікно):
 -- ALTER DATABASE [Your1CBase] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
+-- ALTER DATABASE [Your1CBase] SET PAGE_VERIFY CHECKSUM, AUTO_CLOSE OFF, AUTO_SHRINK OFF;
 
 -- Увімкнення Query Store (у SQL Server 2022+ увімкнений за замовчуванням):
 -- ALTER DATABASE [Your1CBase] SET QUERY_STORE = ON (OPERATION_MODE = READ_WRITE);
@@ -110,13 +126,23 @@ FROM tempdb.sys.dm_db_file_space_usage;
   ```
 - **Кількість файлів `ERRORLOG`**: збільште з 6 (дефолт) мінімум до `30–99` і налаштуйте регулярний `sp_cycle_errorlog`.
 
-## 7. Алерти, модель відновлення (`FULL`/`SIMPLE`), `Shrink` і регламенти
+<Aside type="caution" title="Застарілі й небезпечні поради зі старих інструкцій 2012–2016 років">
+Не переносьте сліпо застарілі тюнінги на сучасні версії SQL Server (2016–2022+):
+- **`Boost SQL Server priority` (`priority boost = 1`)**: опція оголошена Microsoft **застарілою й небезпечною** — блокує системні потоки Windows і провокує втрату звʼязку/heartbeat у кластері. Залишайте `0`.
+- **Прапори `-T1117` і `-T1118`** *(пропорційний авторост файлів `TempDB` та заборона mixed extents)*: у **SQL Server 2016+** ця поведінка вбудована за замовчуванням — ручні прапори не потрібні.
+- **Прапор `-T4199`**: у сучасних версіях замість глобального TF керуйте оптимізатором через `COMPATIBILITY_LEVEL` або точково в базі: `ALTER DATABASE SCOPED CONFIGURATION SET QUERY_OPTIMIZER_HOTFIXES = ON;`.
+- **Глобальні `-T1211` / `-T1224`** *(заборона ескалації блокувань)*: не вмикайте профілактично — мільйони дрібних блокувань здатні вичерпати памʼять Lock Manager до OOM і покласти екземпляр.
+</Aside>
 
-- **SQL Server Agent Alerts**: алерти на **severity 16–25** та обовʼязково на апаратно-дискові помилки **`823`**, **`824`** і **`825`**.
+## 7. Алерти, модель відновлення (`FULL`/`SIMPLE`), VLF та регламенти
+
+- **SQL Server Agent Alerts та Fail-safe Operator**: створіть **Database Mail** і **Operator** та привʼяжіть його в *SQL Server Agent → Properties → Alert System* як **Fail-safe operator**. Налаштуйте сповіщення на **severity 16–25**, помилки **`823`**, **`824`**, **`825`**, а також на **падіння завдань обслуговування й резервного копіювання**.
 - **Обслуговування індексів, статистики та `CHECKDB`**: стандарт індустрії — [Ola Hallengren SQL Server Maintenance Solution](https://ola.hallengren.com/sql-server-index-and-statistics-maintenance.html).
+  - Для великих ІБ застосовуйте трьохрівневий графік: **щотижневий `FULL` + щоденний `DIFF` + частий `T-Log`** (згідно цільового RPO), а не щоденний `FULL` у коротке вікно.
   - Якщо при інциденті виконувався позаплановий перерахунок статистики (`UPDATE STATISTICS ... WITH FULLSCAN`), для скидання застарілих планів використовуйте точкове `DBCC FREEPROCCACHE(<plan_handle>);` або очищення кеша конкретної БД (`ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;`) замість глобального `DBCC FREEPROCCACHE`.
-- **Модель відновлення (`FULL` vs `SIMPLE`), ріст `.ldf` та `Shrink`**:
+- **Модель відновлення (`FULL` vs `SIMPLE`), пресайзинг, VLF та `Shrink`**:
   - Швидкість запису в лог транзакцій для звичайних OLTP-операцій 1С в `FULL` і `SIMPLE` практично однакова (різниця є лише для `BULK`-операцій). У **`SIMPLE`** лог працює як кільцевий буфер, а в **`FULL`** записи тримаються до наступного **`BACKUP LOG`** (`FULL`-бекап бази **не обрізає** `.ldf`!).
+  - Початковий розмір `.ldf` задавайте із запасом на максимальну серію змін між запусками `BACKUP LOG`, а авторост ставте фіксованим (`256–1024 МБ`), щоб уникнути надмірної фрагментації **VLF** (у нормі `< 50–100` VLF, перевірка в SQL 2016 SP2+ — `SELECT COUNT(*) FROM sys.dm_db_log_info(DB_ID());`).
   - Для тестових, архівних баз та **бази ЦУП** ставте **`SIMPLE`**.
   - Після переведення prod-бази з `SIMPLE` у `FULL` одразу зніміть `FULL` (або `DIFF`) бекап для старту ланцюжка та запустіть регулярне завдання **`BACKUP LOG`**.
   - Залишайте **`Auto Shrink = False`**; при аварійному розростанні `.ldf` спочатку виконайте `BACKUP LOG` (у `FULL`), і лише потім разовий точковий `DBCC SHRINKFILE`.
@@ -205,5 +231,8 @@ diskspd -b8K -d180 -Sh -L -o32 -t6 -r -w25 -c15G -v D:\TempBench\IO1.dat D:\Temp
 
 - [ИТС — Настройки Microsoft SQL Server для работы с 1С](https://its.1c.ru/db/metod8dev/content/5904/hdoc)
 - [ИТС — Регламентные операции на уровне СУБД MS SQL](https://its.1c.ru/db/metod8dev/content/5837/hdoc)
+- [Habr — Чек-лист по настройке инфраструктуры 1С + MS SQL (особенно в облаках)](https://habr.com/ru/articles/538848/)
+- [Red9 — SQL Server Installation Checklist](https://red9.com/blog/sql-server-installation-checklist/)
+- [Red9 — SQL Server Database Health Check Checklist](https://red9.com/blog/sql-server-database-health-check-checklist/)
 - [Microsoft Learn — Server-Level & Database-Level Roles](https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles?view=sql-server-ver16)
 - [Microsoft Learn — Query Store Best Practices](https://learn.microsoft.com/en-us/sql/relational-databases/performance/best-practice-with-the-query-store?view=sql-server-ver16)
