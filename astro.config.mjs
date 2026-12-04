@@ -147,15 +147,7 @@ export default defineConfig({
 						{ label: 'HA, Failover та DR (PITR)', slug: 'monitoring/ha-and-dr' },
 					],
 				},
-				{
-					label: 'Архітектура та кейси',
-					collapsed: true,
-					items: [
-						{ label: 'Архітектура рішень, ATAM і COBIT 5', slug: 'architecture/solution-and-governance' },
-						{ label: 'Інтеграції (AMQP/API) та CI/CD', slug: 'architecture/integrations-and-cicd' },
-						{ label: 'Знеособлені кейси продакшену', slug: 'cases' },
-					],
-				},
+				{ label: 'Знеособлені кейси продакшену', slug: 'cases' },
 				{ label: 'Про автора та Second Opinion', slug: 'about' },
 				{ label: 'EN: DB SRE & Architecture', slug: 'en' },
 			],

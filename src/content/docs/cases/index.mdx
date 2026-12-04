@@ -66,7 +66,7 @@ import { Aside } from '@astrojs/starlight/components';
     <dl>
       <div class="case-row"><dt>Контекст і проблема:</dt> <dd>гетерогенний ландшафт (&gt; 10 систем: кілька ERP, зовнішні облікові/WMS/CRM-системи) страждав від ланцюгових збоїв синхронних обмінів та блокування OLTP-ядер при побудові групової фінансової консолідації.</dd></div>
       <div class="case-row"><dt>Архітектурне рішення:</dt> <dd>асинхронна шина (<strong>Python-воркери + черги AMQP + REST/SOAP</strong>) з <code>idempotency_key</code>, DLX/DLQ та запобіжником масової реєстрації; зведення перенесено у тришаровий контур <strong>Medallion (Bronze → Silver → Gold)</strong>.</dd></div>
-      <div class="case-row"><dt>Ефект для бізнесу:</dt> <dd>усунено взаємне падіння систем при простоях сусідів, знято важкі звітні скани з робочих OLTP-баз, забезпечено єдину аудовану точку достовірності для CFO/CIO (<a href="/audit-checklist/architecture/solution-and-governance/">детальніше в розділі Архітектури</a>).</dd></div>
+      <div class="case-row"><dt>Ефект для бізнесу:</dt> <dd>усунено взаємне падіння систем при простоях сусідів, знято важкі звітні скани з робочих OLTP-баз, забезпечено єдину аудовану точку достовірності для CFO/CIO.</dd></div>
     </dl>
   </article>
 
@@ -80,7 +80,7 @@ import { Aside } from '@astrojs/starlight/components';
     <dl>
       <div class="case-row"><dt>Контекст і проблема:</dt> <dd>неконтрольовані правки в обмінних контурах і запуск важких обробок без ізольованої перевірки провокували повторні інциденти та конфлікти між командами розробки й підтримки.</dd></div>
       <div class="case-row"><dt>Інженерне рішення:</dt> <dd>запущено архітектурні <strong>ATAM-ревʼю</strong> й <strong>ADR</strong> до реалізації змін, конвеєр <strong>Gitea + SonarQube + smoke-тести</strong>, обовʼязкову санітизовану Staging-копію, схему міграцій <strong>Expand–Contract</strong> та закриття <strong>Problem / RCA-запису</strong> лише після 14-денного чистого вікна стабільності (при збереженні швидкого оперативного MTTR).</dd></div>
-      <div class="case-row"><dt>Ефект:</dt> <dd>передбачувані релізи без нічних відкатів та прозоре управління техборгом і Error Budget (<a href="/audit-checklist/architecture/integrations-and-cicd/">конвеєр і чекліст CI/CD</a>).</dd></div>
+      <div class="case-row"><dt>Ефект:</dt> <dd>передбачувані релізи без нічних відкатів та прозоре управління техборгом і Error Budget (див. чеклісти готовності у <a href="/audit-checklist/checklists/production-readiness/">Вводі в продакшен</a>).</dd></div>
     </dl>
   </article>
 </div>
