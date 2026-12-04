@@ -66,7 +66,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
 | **Прозорість фінансів** | Консолідація 10+ юросіб / ERP для CFO на 5-й робочий день | Прямі зведені запити в OLTP vs `Medallion (Bronze → Silver → Gold)` | Додатковий пайплайн ETL/CDC і затримка вітрини (`5–60 хв`), але нульовий вплив на робочі транзакції та 100% трасування цифр до первинки |
 | **Змінність (Evolvability)** | Викочування релізу ERP/інтеграцій зі зміною структури даних | Деструктивний `ALTER DROP` в одному релізі vs **Expand–Contract** | 2 короткі деплої замість 1 «великого вибуху», але відсутність простою при реструктуризації та можливість миттєвого відкату коду |
 
-## 3. Архітектура даних `Medallion` (`Bronze / Silver / Gold`)
+## 3. Архітектура даних `Medallion` (`Bronze` / `Silver` / `Gold`)
 
 <figure class="arch-diagram not-content">
   <svg viewBox="0 0 860 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Схема потоку даних від OLTP-джерел через Outbox/CDC до шарів Medallion Bronze, Silver і Gold">
@@ -111,7 +111,7 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     <text x="762" y="124" fill="#cbd5e1" font-size="11" text-anchor="middle">Партиціоновані вітрини</text>
     <text x="762" y="155" fill="#4ade80" font-size="10" text-anchor="middle">Single Source of Truth</text>
   </svg>
-  <figcaption>Відокремлення аналітичної консолідації від робочих OLTP-ядер: кожен показник у Gold трасується назад до UUID первинного документа в Bronze.</figcaption>
+  <figcaption>Відокремлення аналітичної консолідації від робочих OLTP-ядер: кожен показник у Gold трасується назад до UUID первинного документа в Bronze (на вузькому екрані схему можна прокрутити горизонтально).</figcaption>
 </figure>
 
 | Шар | Призначення | Обовʼязкові інженерні вимоги |

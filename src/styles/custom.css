@@ -531,11 +531,21 @@
 }
 
 /* ==== Fixes & enhancements: mobile layout, tables, focus, print, architecture/cases UI ==== */
+html,
+body,
+.page {
+	overflow-x: clip;
+}
+
+main,
+.main-frame,
 .main-pane,
 .content-panel,
 .sl-container,
 .sl-markdown-content {
 	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
 }
 
 .sl-markdown-content table {
@@ -547,7 +557,8 @@
 }
 
 .sl-markdown-content :is(h1, h2, h3, h4) code {
-	white-space: nowrap;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 .hero .actions {
@@ -647,18 +658,23 @@
 }
 
 .arch-diagram {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
 	margin: 1.25rem 0;
 	padding: 0.85rem;
 	border: 1px solid var(--sl-color-gray-5);
 	border-radius: 0.6rem;
 	background: var(--sl-color-bg-nav);
 	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
 }
 
 .arch-diagram svg {
 	display: block;
 	width: 100%;
-	min-width: 540px;
+	min-width: 520px;
 	height: auto;
 }
 
@@ -774,10 +790,15 @@
 
 	.sl-markdown-content table th,
 	.sl-markdown-content table td {
-		padding: 0.42rem 0.55rem;
-		font-size: 0.83rem;
+		padding: 0.38rem 0.45rem;
+		font-size: 0.8rem;
 		word-break: normal;
 		overflow-wrap: break-word;
+	}
+
+	.sl-markdown-content table code {
+		overflow-wrap: anywhere;
+		word-break: break-word;
 	}
 
 	.audit-report-bar {
