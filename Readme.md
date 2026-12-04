@@ -16,10 +16,20 @@ npm ci
 npm run dev
 ```
 
-Сборка production-версии:
+Сборка production-версии и проверка внутренних ссылок:
 
 ```bash
 npm run build
+npm run check
 npm run preview
 ```
+
+## Разделы справочника
+
+- **Чек-листы и расследования**: экспресс-аудит сервера, ввод в продакшен, аварийные runbook-и (OOM / блокировки).
+- **Операционная система**: Windows Server и Linux (1С и PostgreSQL).
+- **1С:Предприятие**: кластер, службы, безопасность (`swpuser.ini`, веб-публикации, восстановление).
+- **Базы данных**: настройка и диагностика MS SQL Server (включая 5-фазный аудит памяти и Query Store) и PostgreSQL (`pg_stat_statements`, `autovacuum`, `pg_stat_checkpointer`).
+- **Технологический журнал**: шаблоны `logcfg.xml` под MS SQL и PostgreSQL, разбор и связка с `dbpid`, справочник событий и свойств.
+- **Мониторинг и метрики**: пороговые значения счётчиков, Zabbix, Prometheus/Grafana и `sp_WhoIsActive`.
 

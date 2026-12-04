@@ -1,0 +1,241 @@
+---
+title: "Ввод сервера в продакшен"
+description: "Полный чеклист подготовки и приёмки серверов Windows, кластера 1С, MS SQL Server и мониторинга"
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import AuditChecklist from '../../../components/AuditChecklist.astro';
+
+Чек-лист для ввода новых или мигрированных серверов в промышленную эксплуатацию. Сводка объединяет практические приёмочные карты для **Windows Server**, **Application Server 1С**, **MS SQL Server** и базового **мониторинга**.
+
+<Tabs>
+  <TabItem label="Windows Server">
+    <AuditChecklist
+      storageKey="prod-windows"
+      title="Приёмка Windows Server"
+      items={[
+        {
+          id: "win-power",
+          title: "Установлен план электропитания «Высокая производительность»",
+          severity: "critical",
+          command: "powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+          norm: "Active scheme: High performance"
+        },
+        {
+          id: "win-disk-64k",
+          title: "Тома под файлы БД и TempDB отформатированы с размером кластера NTFS 64 КБ",
+          severity: "critical",
+          detail: "Соответствует 8 страницам SQL Server по 8 КБ (1 экстент = 64 КБ) и снижает фрагментацию I/O.",
+          command: "fsutil fsinfo ntfsinfo D: | findstr /i \"Bytes Per Cluster\"",
+          norm: "Bytes Per Cluster : 65536"
+        },
+        {
+          id: "win-updates",
+          title: "Установлены актуальные обновления ОС и настроен контролируемый режим доставки",
+          severity: "recommended",
+          detail: "На критичных серверах запретите внезапную автоперезагрузку в рабочее время (установка обновлений строго в окно обслуживания).",
+          norm: "Нет неконтролируемых автоперезагрузок"
+        },
+        {
+          id: "win-av-excl",
+          title: "Настроены исключения антивируса (Windows Defender / EDR) вместо полного отключения защиты",
+          severity: "critical",
+          detail: "Исключить каталоги .mdf/.ldf/.ndf, бэкапов, srvinfo кластера 1С, ТЖ и исполняемые файлы sqlservr.exe, ragent.exe, rmngr.exe, rphost.exe.",
+          norm: "Антивирус не блокирует файловые операции БД и кластера"
+        },
+        {
+          id: "win-perf-opt",
+          title: "Оптимизация производительности (Processor Scheduling / Performance options)",
+          severity: "recommended",
+          detail: "Приоритет распределения времени процессора — фоновым службам (Background services), а не программам.",
+          norm: "Adjust for best performance of: Background services"
+        }
+      ]}
+    />
+  </TabItem>
+
+  <TabItem label="Сервер 1С:Предприятие">
+    <AuditChecklist
+      storageKey="prod-1c"
+      title="Приёмка кластера и служб 1С"
+      items={[
+        {
+          id: "1c-prod-only",
+          title: "На рабочих серверах запущены только продуктивные кластеры с продуктивными базами",
+          severity: "critical",
+          norm: "Отсутствуют тестовые/учебные/dev-базы на прод-кластере"
+        },
+        {
+          id: "1c-ipv4",
+          title: "Приоритет IPv4 выше IPv6 на всех серверах кластера и СУБД",
+          severity: "recommended",
+          command: "netsh interface ipv6 show prefixpolicies",
+          norm: "::ffff:0:0/96 выше ::/0"
+        },
+        {
+          id: "1c-rphost-mem",
+          title: "Настроены лимиты памяти и перезапуск рабочих процессов rphost, а также количество ИБ/соединений на процесс",
+          severity: "critical",
+          detail: "Не занижайте искусственно число соединений/ИБ на процесс — запуск 100+ мелких rphost ведёт к перерасходу памяти и деградации кешей.",
+          norm: "Параметры рассчитаны по методике ИТС (5815)"
+        },
+        {
+          id: "1c-cluster-dir",
+          title: "Каталог кластера (-d) вынесен на быстрый том, и на нём отключено NTFS-сжатие",
+          severity: "critical",
+          detail: "В каталоге -d хранятся сеансовые данные и ЖР; сжатие NTFS резко снижает скорость работы.",
+          norm: "Атрибут Compress contents не установлен"
+        },
+        {
+          id: "1c-swpuser",
+          title: "При использовании swpuser.ini настроены права в локальной политике и профиль пользователя ОС",
+          severity: "recommended",
+          detail: "Пользователь ragent должен иметь права администратора и входить в политики «Adjust memory quotas for a process» и «Replace a process level token»; для учётных записей рабочих процессов и менеджеров должен существовать профиль Windows.",
+          norm: "Профиль создан, политики назначены"
+        },
+        {
+          id: "1c-db-users",
+          title: "Для каждой продуктивной ИБ создан отдельный логин СУБД, имя которого совпадает с именем ИБ",
+          severity: "recommended",
+          detail: "Позволяет мгновенно определить виновную базу в трассировках, DMV и мониторинге СУБД.",
+          norm: "1 продуктивная ИБ = 1 выделенный SQL-логин"
+        },
+        {
+          id: "1c-net-stack",
+          title: "Расширен сетевой стек Windows (Tcpip/AFD и диапазон динамических портов) под высокую нагрузку",
+          severity: "recommended",
+          detail: "Предотвращает исчерпание эфемерных портов при большом числе активных соединений.",
+          command: "netsh int ipv4 show dynamicport tcp",
+          norm: "Диапазон 10000–65535 (64510 портов), TcpTimedWaitDelay=30, MaxUserPort=65534"
+        },
+        {
+          id: "1c-drivers-fw",
+          title: "Установлен актуальный драйвер СУБД (MSOLEDBSQL 18/19 или sqlncli для legacy 8.3) и открыты порты кластера/RAS",
+          severity: "critical",
+          detail: "Проверены правила брандмауэра для портов ragent (1540), rmngr (1541), диапазона rphost (1560–1591) и RAS (1545).",
+          norm: "Кластерные порты доступны между узлами и закрыты снаружи"
+        },
+        {
+          id: "1c-web-logs",
+          title: "На веб-серверах (IIS / Apache) включён сбор access и error логов, настроены пулы и TLS",
+          severity: "recommended",
+          norm: "Логи пишутся с ротацией, веб-публикации работают по HTTPS"
+        },
+        {
+          id: "1c-tools-bginfo",
+          title: "Установлены утилиты диагностики (Process Explorer, RAMMap, ProcDump) и BgInfo",
+          severity: "recommended",
+          detail: "На рабочем столе/в C:\\Tools есть утилиты Sysinternals, а BgInfo отображает имя хоста, диски и IP.",
+          norm: "Готовый набор утилит для быстрого снятия дампов и диагностики"
+        },
+        {
+          id: "1c-tj-backup",
+          title: "Включён дежурный ТЖ, регламентный пересчёт итогов/агрегатов и проведено тестовое восстановление из бэкапа",
+          severity: "critical",
+          detail: "Должен быть зафиксирован реальный замер времени восстановления (RTO).",
+          norm: "Тестовый restore выполнен, время зафиксировано"
+        }
+      ]}
+    />
+  </TabItem>
+
+  <TabItem label="MS SQL Server">
+    <AuditChecklist
+      storageKey="prod-mssql"
+      title="Приёмка экземпляра MS SQL Server"
+      items={[
+        {
+          id: "sql-lpim-ifi",
+          title: "Учётной записи службы SQL Server выданы права LPIM («Блокировка страниц в памяти») и IFI («Выполнение задач обслуживания тома»)",
+          severity: "critical",
+          detail: "LPIM защищает Buffer Pool от выгрузки в pagefile; IFI ускоряет создание и авторост файлов данных и TempDB.",
+          norm: "В sys.dm_os_process_memory: locked_page_allocations_kb > 0; в ERRORLOG: Instant File Initialization enabled"
+        },
+        {
+          id: "sql-agent",
+          title: "Служба SQL Server Agent запущена и переведена в режим автозапуска",
+          severity: "critical",
+          norm: "Startup Type = Automatic, Status = Running"
+        },
+        {
+          id: "sql-trace",
+          title: "Добавлены обязательные флаги трассировки (Trace Flags 3226 и 1222)",
+          severity: "recommended",
+          detail: "3226 отключает спам об успешных бэкапах в ERRORLOG; 1222 записывает подробный граф deadlock в журнал ошибок.",
+          command: "DBCC TRACESTATUS (3226, 1222);",
+          norm: "Global = 1 для обоих флагов в параметрах запуска службы"
+        },
+        {
+          id: "sql-mem-errorlog",
+          title: "Настроены Min/Max Server Memory и ротация ERRORLOG (увеличено количество архивных файлов)",
+          severity: "critical",
+          detail: "Оставляйте ОС минимум 6–8 ГБ; по умолчанию SQL хранит только 6 файлов ERRORLOG — рекомендуется 30–99 файлов.",
+          norm: "Max Server Memory задан явно; NumberOfLogFiles >= 30"
+        },
+        {
+          id: "sql-tempdb",
+          title: "Настроены файлы TempDB (до 8 файлов равного размера по числу логических CPU) на отдельном быстром томе",
+          severity: "critical",
+          detail: "Выравнивает нагрузку на метаданные распределения страниц и исключает latch-конкуренцию.",
+          norm: "Одинаковый initial size и autogrowth у всех файлов данных TempDB"
+        },
+        {
+          id: "sql-dac-parallel",
+          title: "Включён удалённый DAC и настроены CTFP (30–50) + MAXDOP по NUMA-топологии",
+          severity: "recommended",
+          command: "EXEC sp_configure 'remote admin connections', 1; RECONFIGURE;",
+          norm: "remote admin connections = 1; CTFP и MAXDOP выставлены осознанно"
+        },
+        {
+          id: "sql-alerts-mail",
+          title: "Настроены Database Mail и SQL Agent Alerts на ошибки severity 16–25, а также коды 823, 824, 825",
+          severity: "critical",
+          detail: "Ошибки 823/824/825 сигнализируют о повреждении или сбое дисковой подсистемы — оператор должен получать алерт немедленно.",
+          norm: "Тестовое письмо DBMail доставлено, алерты активны"
+        },
+        {
+          id: "sql-maintenance",
+          title: "Развёрнуты задания обслуживания (Ola Hallengren: бэкапы, CHECKDB, индексы/статистика)",
+          severity: "critical",
+          norm: "Джобы созданы, расписание согласовано с ночным окном 1С"
+        }
+      ]}
+    />
+  </TabItem>
+
+  <TabItem label="Мониторинг">
+    <AuditChecklist
+      storageKey="prod-monitoring"
+      title="Приёмка контура мониторинга"
+      items={[
+        {
+          id: "mon-agent",
+          title: "Подключён агент мониторинга (Zabbix / Prometheus exporter) с шаблоном для ОС, 1С и СУБД",
+          severity: "critical",
+          norm: "Метрики собираются непрерывно, триггеры алертов проверены"
+        },
+        {
+          id: "mon-whoisactive",
+          title: "Установлена процедура sp_WhoIsActive (и/или First Responder Kit) в служебной DBA-базе",
+          severity: "recommended",
+          detail: "Даёт моментальный срез текущих активных запросов, блокировок, tempdb и memory grants.",
+          norm: "Доступна в master или DBAtools"
+        },
+        {
+          id: "mon-jobs-audit",
+          title: "Настроен мониторинг сбоев и изменений заданий SQL Server Agent / cron / systemd",
+          severity: "recommended",
+          norm: "При падении или изменении расписания регламентов приходит оповещение"
+        }
+      ]}
+    />
+  </TabItem>
+</Tabs>
+
+## Первоисточники методик
+
+- [ИТС — Настройка ОС и серверов 1С для высоконагруженных систем](https://its.1c.ru/db/metod8dev/content/5899/hdoc)
+- [ИТС — Параметры кластера серверов 1С и перезапуск рабочих процессов](https://its.1c.ru/db/metod8dev/content/5815/hdoc)
+- [Red9 — SQL Server Installation Checklist](https://red9.com/blog/sql-server-installation-checklist/)
+- [SQLServerCentral — SQL Server Installation Checklist](https://www.sqlservercentral.com/blogs/sql-server-installation-checklist)
+- [Brent Ozar — Configure SQL Server Alerts (16–25, 823/824/825)](https://www.brentozar.com/blitz/configure-sql-server-alerts/)

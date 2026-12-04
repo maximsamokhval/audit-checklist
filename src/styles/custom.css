@@ -1,0 +1,229 @@
+:root {
+	--sl-font-system: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Адаптивный контейнер для встроенных YouTube-видео */
+.video-embed {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	margin: 1.25rem 0;
+	border-radius: 0.5rem;
+	overflow: hidden;
+	border: 1px solid var(--sl-color-gray-5);
+	background: var(--sl-color-gray-6);
+}
+
+.video-embed iframe {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+
+/* Аккуратная переносимость длинных имён счётчиков и SQL-метрик в таблицах */
+.sl-markdown-content table td:first-child code,
+.sl-markdown-content table th {
+	word-break: break-word;
+}
+
+/* Интерактивный чеклист аудита */
+.audit-checklist {
+	margin: 1.5rem 0;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 0.625rem;
+	background: var(--sl-color-bg-nav);
+	overflow: hidden;
+}
+
+.audit-checklist__header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.875rem 1rem;
+	border-bottom: 1px solid var(--sl-color-gray-5);
+	background: var(--sl-color-gray-6);
+}
+
+.audit-checklist__meta {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	min-width: 12rem;
+	flex: 1 1 auto;
+}
+
+.audit-checklist__title-row {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	flex-wrap: wrap;
+}
+
+.audit-checklist__title {
+	font-weight: 700;
+	font-size: 0.95rem;
+	color: var(--sl-color-white);
+}
+
+.audit-checklist__count {
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--sl-color-text-accent);
+}
+
+.audit-checklist__bar {
+	width: 100%;
+	max-width: 18rem;
+	height: 0.45rem;
+	border-radius: 999px;
+	background: var(--sl-color-gray-5);
+	overflow: hidden;
+}
+
+.audit-checklist__bar-fill {
+	height: 100%;
+	width: 0%;
+	background: var(--sl-color-accent);
+	transition: width 150ms ease;
+}
+
+.audit-checklist__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.audit-checklist__btn {
+	appearance: none;
+	border: 1px solid var(--sl-color-gray-4);
+	background: var(--sl-color-bg);
+	color: var(--sl-color-text);
+	border-radius: 0.375rem;
+	padding: 0.35rem 0.7rem;
+	font-size: 0.8rem;
+	font-weight: 600;
+	cursor: pointer;
+	line-height: 1.3;
+}
+
+.audit-checklist__btn:hover {
+	border-color: var(--sl-color-accent);
+	color: var(--sl-color-white);
+}
+
+.audit-checklist__btn--primary {
+	border-color: var(--sl-color-accent);
+	background: var(--sl-color-accent-low);
+	color: var(--sl-color-text-accent);
+}
+
+.audit-checklist__list {
+	list-style: none !important;
+	margin: 0 !important;
+	padding: 0 !important;
+}
+
+.audit-checklist__item {
+	margin: 0 !important;
+	padding: 0.8rem 1rem;
+	border-bottom: 1px solid var(--sl-color-gray-5);
+	transition: background-color 120ms ease;
+}
+
+.audit-checklist__item:last-child {
+	border-bottom: none;
+}
+
+.audit-checklist__item[data-checked='true'] {
+	background: color-mix(in srgb, var(--sl-color-accent-low) 45%, transparent);
+}
+
+.audit-checklist__label {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.75rem;
+	cursor: pointer;
+}
+
+.audit-checklist__checkbox {
+	margin-top: 0.22rem;
+	width: 1.1rem;
+	height: 1.1rem;
+	flex: 0 0 auto;
+	accent-color: var(--sl-color-accent);
+	cursor: pointer;
+}
+
+.audit-checklist__body {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.audit-checklist__row-top {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.45rem;
+}
+
+.audit-checklist__item-title {
+	font-weight: 600;
+	color: var(--sl-color-white);
+}
+
+.audit-checklist__item[data-checked='true'] .audit-checklist__item-title {
+	text-decoration: line-through;
+	opacity: 0.78;
+}
+
+.audit-checklist__badge {
+	display: inline-block;
+	font-size: 0.7rem;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	padding: 0.1rem 0.4rem;
+	border-radius: 0.25rem;
+}
+
+.audit-checklist__badge--critical {
+	background: var(--sl-color-red-low);
+	color: var(--sl-color-red-high);
+	border: 1px solid var(--sl-color-red);
+}
+
+.audit-checklist__badge--recommended {
+	background: var(--sl-color-blue-low);
+	color: var(--sl-color-blue-high);
+	border: 1px solid var(--sl-color-blue);
+}
+
+.audit-checklist__detail {
+	margin-top: 0.3rem;
+	font-size: 0.875rem;
+	color: var(--sl-color-gray-2);
+}
+
+.audit-checklist__norm {
+	margin-top: 0.35rem;
+	font-size: 0.82rem;
+	color: var(--sl-color-green-high);
+}
+
+.audit-checklist__cmd {
+	margin-top: 0.4rem;
+	padding: 0.4rem 0.6rem;
+	border-radius: 0.35rem;
+	border: 1px solid var(--sl-color-gray-5);
+	background: var(--sl-color-bg);
+	font-family: var(--__sl-font-mono);
+	font-size: 0.78rem;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+	color: var(--sl-color-text);
+}

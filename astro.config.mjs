@@ -1,15 +1,32 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { unified } from '@astrojs/markdown-remark';
 
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://maximsamokhval.github.io',
 	base: '/audit-checklist',
+	redirects: {
+		'/1c-server': '/audit-checklist/platform-1c/cluster-and-services/',
+		'/windows': '/audit-checklist/os/windows/',
+		'/monitoring': '/audit-checklist/monitoring/metrics-and-tools/',
+		'/notes': '/audit-checklist/checklists/express-audit/',
+		'/sql/ms-sql': '/audit-checklist/databases/mssql-setup/',
+		'/sql/ms-sql-troubleshooting': '/audit-checklist/databases/mssql-diagnostics/',
+		'/sql/postgresql': '/audit-checklist/databases/postgresql-setup/',
+		'/sql/lifehacks': '/audit-checklist/platform-1c/security-and-ops/',
+		'/tech-journal': '/audit-checklist/tech-journal/configs/',
+		'/tech-journal/analyse': '/audit-checklist/tech-journal/analysis/',
+	},
+	markdown: {
+		processor: unified(),
+	},
 	integrations: [
 		starlight({
-			title: 'Справочник. Настройки рабочего окружения',
-			description: 'Сборник полезной информации по настройке рабочего окружения',
+			title: 'Аудит 1С и СУБД',
+			description:
+				'Полевой справочник, интерактивные чеклисты и runbook-и для аудита и настройки production-окружения 1С:Предприятия, MS SQL Server, PostgreSQL, Windows и Linux',
 			defaultLocale: 'root',
 			locales: {
 				root: {
@@ -17,6 +34,7 @@ export default defineConfig({
 					lang: 'ru',
 				},
 			},
+			customCss: ['./src/styles/custom.css'],
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/maximsamokhval/audit-checklist' },
 				{ icon: 'telegram', label: 'Telegram', href: 'https://t.me/maksym_samokhval' },
@@ -28,31 +46,45 @@ export default defineConfig({
 			sidebar: [
 				{ label: 'Начало', slug: 'index' },
 				{
-					label: 'SQL Docs',
+					label: 'Чек-листы и расследования',
 					items: [
-						{ label: 'MS SQL', slug: 'sql/ms-sql' },
-						{ label: 'MS SQL (troubleshooting)', slug: 'sql/ms-sql-troubleshooting' },
-						{ label: 'PostgreSQL', slug: 'sql/postgresql' },
-						{ label: 'Лайфхаки', slug: 'sql/lifehacks' },
+						{ label: 'Экспресс-аудит сервера', slug: 'checklists/express-audit' },
+						{ label: 'Ввод сервера в продакшен', slug: 'checklists/production-readiness' },
+						{ label: 'Аварийный triage (Runbooks)', slug: 'checklists/incident-triage' },
+					],
+				},
+				{
+					label: 'Операционная система',
+					items: [
+						{ label: 'Windows Server', slug: 'os/windows' },
+						{ label: 'Linux (1С и PostgreSQL)', slug: 'os/linux' },
 					],
 				},
 				{
 					label: '1С:Предприятие',
-					items: [{ label: 'Настройка', slug: '1c-server' }],
+					items: [
+						{ label: 'Кластер и службы', slug: 'platform-1c/cluster-and-services' },
+						{ label: 'Безопасность и эксплуатация', slug: 'platform-1c/security-and-ops' },
+					],
 				},
 				{
-					label: 'Windows',
-					items: [{ label: 'Настройка', slug: 'windows' }],
+					label: 'Базы данных',
+					items: [
+						{ label: 'MS SQL: Настройка', slug: 'databases/mssql-setup' },
+						{ label: 'MS SQL: Диагностика и память', slug: 'databases/mssql-diagnostics' },
+						{ label: 'PostgreSQL: Настройка', slug: 'databases/postgresql-setup' },
+						{ label: 'PostgreSQL: Диагностика', slug: 'databases/postgresql-diagnostics' },
+					],
 				},
 				{
 					label: 'Технологический журнал',
 					items: [
-						{ label: 'Настройка', slug: 'tech-journal' },
-						{ label: 'Анализ', slug: 'tech-journal/analyse' },
+						{ label: 'Шаблоны logcfg.xml', slug: 'tech-journal/configs' },
+						{ label: 'Анализ и связка с СУБД', slug: 'tech-journal/analysis' },
+						{ label: 'Справочник событий и свойств', slug: 'tech-journal/reference' },
 					],
 				},
-				{ label: 'Мониторинг', slug: 'monitoring' },
-				{ label: 'Заметки', slug: 'notes' },
+				{ label: 'Мониторинг и метрики', slug: 'monitoring/metrics-and-tools' },
 				{ label: 'Про сайт', slug: 'about' },
 			],
 		}),

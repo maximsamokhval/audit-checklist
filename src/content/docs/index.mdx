@@ -1,0 +1,76 @@
+---
+title: "Аудит 1С и СУБД"
+description: "Полевой справочник, интерактивные чеклисты и runbook-и для аудита и настройки production-окружения 1С:Предприятия, MS SQL Server, PostgreSQL, Windows и Linux"
+template: splash
+hero:
+  title: "Аудит и настройка 1С, СУБД и ОС"
+  tagline: "Полевой справочник инженера: интерактивные чеклисты, проверенные SQL-скрипты, шаблоны logcfg.xml и runbook-и разбора инцидентов."
+  actions:
+    - text: Начать экспресс-аудит
+      link: /audit-checklist/checklists/express-audit/
+      icon: right-arrow
+    - text: Аварийный triage (Runbooks)
+      link: /audit-checklist/checklists/incident-triage/
+      variant: secondary
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Навигация по слоям инфраструктуры
+
+<CardGrid>
+  <LinkCard
+    title="Экспресс-аудит сервера"
+    description="Сквозной 30-минутный чеклист с сохранением прогресса и экспортом отчёта в Markdown."
+    href="/audit-checklist/checklists/express-audit/"
+  />
+  <LinkCard
+    title="Чек-лист ввода в продакшен"
+    description="Полная приёмка новых серверов Windows, кластера 1С, MS SQL Server и мониторинга."
+    href="/audit-checklist/checklists/production-readiness/"
+  />
+  <LinkCard
+    title="1С:Предприятие"
+    description="Кластер rphost, память и лицензии ПРОФ/КОРП, журнал регистрации, swpuser.ini и веб-публикации."
+    href="/audit-checklist/platform-1c/cluster-and-services/"
+  />
+  <LinkCard
+    title="ОС: Windows и Linux"
+    description="Электропитание, 64 KB кластер NTFS, сеть TCP/AFD, IPv4/IPv6, PerfMon PID, sysctl и hugepages."
+    href="/audit-checklist/os/windows/"
+  />
+  <LinkCard
+    title="MS SQL Server"
+    description="LPIM, IFI, TempDB, MAXDOP, Trace Flags, Query Store, 5-фазный аудит памяти и анализ PLE."
+    href="/audit-checklist/databases/mssql-setup/"
+  />
+  <LinkCard
+    title="PostgreSQL"
+    description="Конфигурация postgresql.conf под Linux/Windows, autovacuum, pg_stat_statements и диагностика."
+    href="/audit-checklist/databases/postgresql-setup/"
+  />
+  <LinkCard
+    title="Технологический журнал"
+    description="Готовые шаблоны logcfg.xml для MS SQL и PostgreSQL, связка dbpid с СУБД и справочник событий."
+    href="/audit-checklist/tech-journal/configs/"
+  />
+  <LinkCard
+    title="Мониторинг и метрики"
+    description="Пороговые значения счётчиков Windows, 1С, MS SQL и PostgreSQL, Zabbix и sp_WhoIsActive."
+    href="/audit-checklist/monitoring/metrics-and-tools/"
+  />
+</CardGrid>
+
+## Базовая методика расследования
+
+Официальный перечень данных для сбора при технологических проблемах: [ИТС — Данные для расследования проблем](https://its.1c.ru/db/metod8dev#content:6005:hdoc).
+
+<div class="video-embed">
+  <iframe
+    src="https://www.youtube.com/embed/videoseries?list=PLLbbYbSDiWveSmG0dDKj_D5tVysv32mI6"
+    title="Плейлист: Технологические вопросы и производительность 1С"
+    loading="lazy"
+    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+    allowfullscreen
+  ></iframe>
+</div>

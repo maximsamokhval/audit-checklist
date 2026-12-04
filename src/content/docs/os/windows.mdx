@@ -1,0 +1,197 @@
+---
+title: "Windows Server"
+description: "Настройка Windows Server для 1С и СУБД: питание, диски 64 КБ, исключения Defender, сеть TCP/AFD, IPv4/IPv6, RAS и PerfMon с PID"
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Практические настройки Windows Server для серверов приложений 1С и СУБД.
+
+## 1. Электропитание и производительность ОС
+
+На сервере должен быть активен профиль **Высокая производительность** (и отключено энергосбережение CPU / C-States на уровне BIOS/гипервизора).
+
+```powershell
+# Проверить активную схему и максимальное состояние процессора
+powercfg /getactivescheme
+powercfg /query SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX
+
+# Переключить на Высокую производительность
+powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
+```
+
+В свойствах системы (`SystemPropertiesPerformance.exe` → Дополнительно) приоритет распределения времени процессора должен стоять на **Фоновые службы** (*Background services*).
+
+## 2. Диски для БД (64 КБ) и антивирус
+
+- Тома под файлы данных (`.mdf`, `.ndf`), журналы (`.ldf`) и `TempDB` форматируйте с размером единицы распределения **64 КБ** (8 страниц SQL Server по 8 КБ = 1 экстент):
+
+```powershell
+# Внимание: Format-Volume уничтожает данные на новом диске!
+Format-Volume -DriveLetter D -FileSystem NTFS -AllocationUnitSize 64KB -NewFileSystemLabel "SQLData" -Confirm:$false
+```
+
+<Aside type="caution" title="Windows Defender / антивирус">
+Не удаляйте и не отключайте антивирус вслепую без компенсирующих мер. Для серверов БД и 1С правильно настроить **исключения** на реальное сканирование:
+- файлы и каталоги БД (`.mdf`, `.ndf`, `.ldf`, каталоги PostgreSQL, папки бэкапов);
+- каталог кластера 1С (`srvinfo`) и каталог технологического журнала;
+- процессы `sqlservr.exe`, `postgres.exe`, `ragent.exe`, `rmngr.exe`, `rphost.exe`, `ras.exe`.
+</Aside>
+
+- Для критичных production-серверов переведите обновления Windows в контролируемый режим (доставка/установка вручную в согласованное окно обслуживания без внезапных перезагрузок).
+
+## 3. Приоритет IPv4 над IPv6
+
+Начиная с Windows Vista / Server 2008 по умолчанию IPv6 имеет более высокий приоритет, чем IPv4, даже если IPv6 снят галочкой в GUI сетевого адаптера.
+
+```cmd
+netsh interface ipv6 show prefixpolicies
+```
+
+Префикс `::ffff:0:0/96` отвечает за IPv4 (метка `Label 4`). Если его `Precedence` ниже `::/0`:
+
+<Tabs>
+<TabItem label="Через реестр (требует перезагрузки)">
+
+```cmd
+reg add "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters" /v DisabledComponents /t REG_DWORD /d 0x20 /f
+```
+
+</TabItem>
+<TabItem label="Оперативно через netsh (без перезагрузки)">
+
+```cmd
+netsh interface ipv6 set prefix ::ffff:0:0/96 55 4
+```
+
+</TabItem>
+</Tabs>
+
+## 4. Тюнинг сетевого стека под высокую нагрузку
+
+При большом числе клиентских/серверных сессий 1С стандартного пула эфемерных портов и `TcpTimedWaitDelay` может не хватать:
+
+```cmd
+:: Расширение диапазона динамических портов (требует проверки, нет ли конфликта с портами сервисов)
+netsh int ipv4 set dynamicport tcp start=10000 num=64510
+netsh int ipv4 set dynamicport udp start=10000 num=64510
+```
+
+Параметры реестра (применяются после перезагрузки):
+
+```text
+HKLM\System\CurrentControlSet\Services\Tcpip\Parameters
+  MaxFreeTcbs       = 100000   (DWORD)
+  TcpTimedWaitDelay = 30       (DWORD)
+  MaxUserPort       = 65534    (DWORD)
+
+HKLM\System\CurrentControlSet\Services\AFD\Parameters
+  EnableDynamicBacklog     = 1      (DWORD)
+  MinimumDynamicBacklog    = 20     (DWORD)
+  MaximumDynamicBacklog    = 20000  (DWORD)
+  DynamicBacklogGrowthDelta = 10    (DWORD)
+```
+
+## 5. Регистрация службы RAS (сервер администрирования 1С)
+
+Перед запуском подставьте актуальный номер установленной версии платформы в `v8ver`:
+
+```cmd
+@echo off
+chcp 65001
+
+set v8ver=8.3.25.1374
+set CtrlPort=1540
+set AgentName=localhost
+set RASPort=1545
+set SrvcName="1C:Enterprise 8.3 Remote Server"
+set BinPath="\"C:\Program Files\1cv8\%v8ver%\bin\ras.exe\" cluster --service --port=%RASPort% %AgentName%:%CtrlPort%"
+set Description="Сервер администрирования 1С:Предприятия 8.3"
+
+rem sc stop %SrvcName%
+rem sc delete %SrvcName%
+sc create %SrvcName% binPath= %BinPath% start= auto displayname= %Description%
+```
+
+После создания задайте учётную запись запуска службы и запустите её. Не забудьте открыть порт `1545` только для доверенных хостов администрирования.
+
+## 6. Утилиты диагностики и OneScript
+
+Полезный базовый набор для `C:\Tools` (ярлык удобно вынести на рабочий стол администратора):
+
+- **Sysinternals** (`Process Explorer`, `RAMMap`, `ProcDump`, `BgInfo` — для отображения имени хоста, IP и свободного места на дисках):
+  ```powershell
+  choco install sysinternals -y
+  ```
+- **OneScript** и менеджер версий `ovm`: [oscript.io/downloads](https://oscript.io/downloads) / релизы [ovm на GitHub](https://github.com/oscript-library/ovm/releases).
+
+## 7. Performance Monitor (PerfMon), `typeperf` и `logman`
+
+### Включение отображения PID процессов (`rphost#1` → `rphost_1234`)
+
+По умолчанию при нескольких рабочих процессах `rphost` PerfMon нумерует их как `rphost`, `rphost#1`, `rphost#2` — невозможно сопоставить график с конкретным PID из кластера 1С. Чтобы отображался **PID процесса**:
+
+```cmd
+reg add "HKLM\SYSTEM\CurrentControlSet\Services\PerfProc\Performance" /v ProcessNameFormat /t REG_DWORD /d 2 /f
+```
+
+### Получение списка доступных счётчиков
+
+```cmd
+typeperf -q [object]
+typeperf -qx [object]
+typeperf -qx -y -o counters.txt
+```
+
+Где `[object]` — необязательный фильтр, например `PhysicalDisk` или `SQLServer:Buffer Manager`.
+
+### Сборка данных через `logman`
+
+Создайте файл `assembled.txt` (по одному счётчику на строку):
+
+```text
+\Process(1cv8*)\% Processor Time
+\Process(1cv8*)\Private Bytes
+\Process(1cv8*)\Virtual Bytes
+\Process(ragent*)\% Processor Time
+\Process(ragent*)\Private Bytes
+\Process(ragent*)\Virtual Bytes
+\Process(rphost*)\% Processor Time
+\Process(rphost*)\Private Bytes
+\Process(rphost*)\Virtual Bytes
+\Process(rmngr*)\% Processor Time
+\Process(rmngr*)\Private Bytes
+\Process(rmngr*)\Virtual Bytes
+\Processor(_Total)\% Processor Time
+\Processor(_Total)\Interrupts/sec
+\LogicalDisk(_Total)\Free Megabytes
+\Memory\Available MBytes
+\Memory\Pages/sec
+\Memory\Pages Output/sec
+\Network Interface(*)\Bytes Total/sec
+\System\Processor Queue Length
+\System\Context Switches/sec
+\System\Threads
+\PhysicalDisk(*)\Avg. Disk Queue Length
+\PhysicalDisk(*)\Avg. Disk sec/Read
+\PhysicalDisk(*)\Avg. Disk sec/Write
+```
+
+Создайте и запустите кольцевой сборщик (`bincirc`) с интервалом 5 секунд:
+
+```cmd
+chcp 65001
+logman create counter live_1c_counter -f bincirc -max 1024 -o C:\PerfLogs\live_1c_counter.blg
+logman update counter live_1c_counter -cf assembled.txt
+logman update counter live_1c_counter -si 5 -v mmddhhmm
+logman start live_1c_counter
+```
+
+Все пороговые значения и интерпретация счётчиков перенесены в единый раздел: [Метрики и инструменты мониторинга](/audit-checklist/monitoring/metrics-and-tools/).
+
+## Источники
+
+- [Инфостарт — Сбор и анализ счётчиков производительности Windows/1С/MS SQL](https://infostart.ru/1c/articles/1437774/)
+- [Habr — Настройка Performance Monitor](https://habr.com/ru/articles/556296/)
+- [Red9 — Best practices for storage on SQL Server](https://red9.com/blog/best-practices-for-storage-on-sql-server/)
+- [Red9 — How to configure antivirus for SQL Server](https://red9.com/blog/how-to-configure-antivirus-for-sql-server/)

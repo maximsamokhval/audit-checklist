@@ -1,0 +1,102 @@
+---
+title: "Linux (1С и PostgreSQL)"
+description: "Аудит и базовая настройка Linux-серверов под кластер 1С:Предприятия и PostgreSQL: локали, systemd, sysctl, THP, HugePages и диагностика"
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Для современных production-инсталляций 1С и PostgreSQL на базе Linux (Debian / Ubuntu / Astra / ALT / RHEL-семейство) критичны настройки памяти, ввода-вывода и локалей.
+
+## 1. Локали и установка платформы 1С
+
+Перед установкой или обновлением сервера 1С убедитесь, что настроена требуемая локаль (обычно `ru_RU.UTF-8` / `en_US.UTF-8`):
+
+```bash
+# Debian / Ubuntu
+sudo dpkg-reconfigure locales
+locale
+```
+
+Пример установки дистрибутива сервера / веб-модулей 1С в `/opt/1cv8/`:
+
+```bash
+tar -xvf setup-full-8.3.xx.xxxx-x86_64.tar.gz -C /opt
+cd /opt
+sudo ./setup-full-8.3.xx.xxxx-x86_64.run
+```
+
+После установки или обновления веб-расширений перезапустите веб-сервер (например, Apache):
+
+```bash
+sudo systemctl restart apache2
+```
+
+Проверка состояния служб кластера 1С и PostgreSQL:
+
+```bash
+systemctl status 'srv1cv8*' postgresql
+journalctl -u 'srv1cv8*' -n 100 --no-pager
+```
+
+## 2. Тюнинг ядра и памяти (`sysctl` и THP)
+
+### Отключение Transparent Huge Pages (THP)
+
+Для PostgreSQL и нагруженных СУБД динамическое укрупнение страниц (THP) вызывает микролаги при аллокации памяти. Проверьте статус:
+
+```bash
+cat /sys/kernel/mm/transparent_hugepage/enabled
+cat /sys/kernel/mm/transparent_hugepage/defrag
+```
+
+Рекомендуется выставить `[never]` (через systemd unit или параметры ядра `transparent_hugepage=never`).
+
+### Настройка явных HugePages (для PostgreSQL)
+
+Явные HugePages снижают накладные расходы на таблицу страниц (page table) при больших объёмах `shared_buffers` и защищают общую память от свопа. Расчёт числа страниц (размер страницы обычно 2 МБ):
+
+```bash
+# Узнать VmPeak после запуска PostgreSQL
+grep ^VmPeak /proc/$(head -1 /var/lib/postgresql/*/main/postmaster.pid)/status
+# Размер одной страницы Hugepage
+grep Hugepagesize /proc/meminfo
+```
+
+Задайте `vm.nr_hugepages` в `/etc/sysctl.d/99-postgres.conf` (с небольшим запасом +5–10%) и `huge_pages = try` (или `on`) в `postgresql.conf`.
+
+### Параметры `sysctl` для сервера БД и 1С
+
+```ini
+# /etc/sysctl.d/99-1c-db.conf
+vm.swappiness = 1
+vm.dirty_background_ratio = 3
+vm.dirty_ratio = 10
+# Для серверов БД с большим объёмом RAM (>64 ГБ) лучше задавать абсолютные байты:
+# vm.dirty_background_bytes = 67108864
+# vm.dirty_bytes = 536870912
+
+# Для PostgreSQL без свопа при строгом контроле памяти:
+# vm.overcommit_memory = 2
+# vm.overcommit_ratio = 80
+
+# Сетевой буфер и очередь сокетов
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 4096
+```
+
+Применить без перезагрузки: `sudo sysctl --system`.
+
+<Aside type="note" title="Лимиты открытых файлов (nofile)">
+Для служб `srv1cv8` и `postgresql` проверьте лимит дескрипторов через `ulimit -n` или `LimitNOFILE=65536` в systemd override (`/etc/systemd/system/srv1cv8*.service.d/override.conf`).
+</Aside>
+
+## 3. Быстрая диагностика на Linux
+
+| Задача | Команда |
+| --- | --- |
+| Нагрузка CPU / swap / I/O в реальном времени | `vmstat 1` |
+| Задержки и очередь по каждому диску | `iostat -xz 1` |
+| CPU и I/O по процессам (`rphost`, `postgres`) | `pidstat -dru 1` |
+| Потребление памяти и кешей ОС | `free -h` и `cat /proc/meminfo \| grep -E 'MemAvailable\|Dirty\|HugePages'` |
+| Сетевые сокеты и очереди | `ss -s` и `ss -tulnp` |
+| Проверка активных OOM-kill | `dmesg -T \| grep -iE 'oom\|killed process'` |

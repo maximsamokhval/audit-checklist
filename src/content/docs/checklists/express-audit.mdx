@@ -1,0 +1,190 @@
+---
+title: "Экспресс-аудит сервера"
+description: "Быстрая 30-минутная проверка production-окружения 1С, ОС и СУБД. Прогресс сохраняется локально в браузере."
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import AuditChecklist from '../../../components/AuditChecklist.astro';
+
+Используйте этот чеклист при первичном подключении к production-серверу. Отметки сохраняются в `localStorage` браузера; по завершении нажмите **«Скопировать отчёт»**, чтобы получить готовый Markdown-список.
+
+## 1. Операционная система и сеть
+
+<AuditChecklist
+  storageKey="express-os"
+  title="Экспресс-проверка ОС (Windows / Linux)"
+  items={[
+    {
+      id: "os-power",
+      title: "План электропитания: Высокая производительность (Windows) / performance governor (Linux)",
+      severity: "critical",
+      detail: "Энергосберегающие профили занижают частоту CPU и увеличивают задержки компиляции и 1С-вызовов.",
+      command: "powercfg /getactivescheme\n# или проверка Turbo Boost / C-States в BIOS и CPU scaling_governor в Linux",
+      norm: "High Performance (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c) / performance"
+    },
+    {
+      id: "os-ipv4",
+      title: "Приоритет IPv4 выше IPv6 на сервере 1С и СУБД (Windows)",
+      severity: "recommended",
+      detail: "Снижает риск задержек при разрешении имён между компонентами кластера 1С и СУБД.",
+      command: "netsh interface ipv6 show prefixpolicies",
+      norm: "Префикс ::ffff:0:0/96 имеет более высокий Precedence, чем ::/0"
+    },
+    {
+      id: "os-antivirus",
+      title: "Исключения антивируса / Defender настроены для БД, кластера 1С и ТЖ",
+      severity: "critical",
+      detail: "Не отключайте защиту без компенсации — добавьте в исключения каталоги .mdf/.ldf/.ndf, бэкапов, srvinfo, ТЖ и процессы sqlservr, ragent, rmngr, rphost.",
+      norm: "Нет сканирования в реальном времени по каталогам БД и кластера"
+    },
+    {
+      id: "os-tools",
+      title: "Убраны лишние службы, GUI-приложения и тестовые базы с production-хоста",
+      severity: "recommended",
+      detail: "На рабочих серверах должны работать только продуктивные сервисы и кластеры без dev/test-контуров.",
+      norm: "Отсутствуют посторонние роли, тяжелые клиенты и тестовые базы"
+    }
+  ]}
+/>
+
+## 2. Сервер 1С:Предприятие
+
+<AuditChecklist
+  storageKey="express-1c"
+  title="Экспресс-проверка кластера 1С"
+  items={[
+    {
+      id: "1c-locks",
+      title: "Включён управляемый режим управления блокировками",
+      severity: "critical",
+      detail: "Автоматический режим провоцирует эскалации и избыточные блокировки в многопользовательской работе.",
+      norm: "Свойство конфигурации «Режим управления блокировкой данных» = Управляемый"
+    },
+    {
+      id: "1c-cores",
+      title: "Проверено соответствие числа ядер CPU лицензии 1С (ПРОФ vs КОРП)",
+      severity: "critical",
+      detail: "Сервер 1С ПРОФ использует не более 12 ядер. На 24-ядерном сервере без лицензии КОРП половина ядер будет простаивать.",
+      norm: "Лицензия КОРП при > 12 ядрах либо корректная привязка ресурсов ВМ"
+    },
+    {
+      id: "1c-totals",
+      title: "Настроены регламентные операции расчёта итогов и таблицы итогов регистров сведений",
+      severity: "recommended",
+      detail: "Невыполняемый расчёт итогов и отключение таблиц итогов резко замедляют получение остатков и срезов.",
+      norm: "Регламентные задания выполняются регулярно без ошибок и отставания"
+    },
+    {
+      id: "1c-rphost",
+      title: "Проверен интервал перезапуска rphost и ограничения памяти рабочих процессов",
+      severity: "recommended",
+      detail: "Корректный баланс соединений/ИБ на rphost и перезапуск по памяти предотвращают фрагментацию и OOM.",
+      norm: "Не раздуто число rphost (не десятки/сотни без необходимости), настроен перезапуск по памяти"
+    },
+    {
+      id: "1c-tj",
+      title: "Настроен дежурный технологический журнал (EXCP, QERR, длительные запросы, TDEADLOCK/TTIMEOUT)",
+      severity: "recommended",
+      detail: "Без дежурного ТЖ невозможно расследовать ретроспективные сбои и взаимоблокировки.",
+      norm: "logcfg.xml активен, история ротации (обычно 24–72 ч), диск не переполнен"
+    }
+  ]}
+/>
+
+## 3. СУБД (MS SQL Server / PostgreSQL)
+
+<Tabs>
+  <TabItem label="MS SQL Server">
+    <AuditChecklist
+      storageKey="express-mssql"
+      title="Экспресс-проверка MS SQL Server"
+      items={[
+        {
+          id: "mssql-rcsi",
+          title: "Включено версионирование (READ_COMMITTED_SNAPSHOT ON)",
+          severity: "critical",
+          detail: "Обязательно для 1С при работе с управляемыми блокировками, чтобы читатели не блокировали писателей.",
+          command: "SELECT name, snapshot_isolation_state_desc, is_read_committed_snapshot_on FROM sys.databases;",
+          norm: "is_read_committed_snapshot_on = 1 для рабочих баз 1С"
+        },
+        {
+          id: "mssql-mem",
+          title: "Ограничена максимальная память (max server memory) и включены LPIM / IFI",
+          severity: "critical",
+          detail: "Неограниченный max server memory приводит к голоданию ОС и свопингу.",
+          command: "SELECT name, value_in_use FROM sys.configurations WHERE name IN (N'min server memory (MB)', N'max server memory (MB)');",
+          norm: "ОС оставлено 6–8+ ГБ (или по доле RAM), LPIM и IFI включены"
+        },
+        {
+          id: "mssql-maxdop",
+          title: "Настроен параллелизм: MAXDOP по NUMA/ядрам и Cost Threshold for Parallelism (30–50)",
+          severity: "recommended",
+          detail: "Порог по умолчанию (5) запускает параллельные планы для дешёвых запросов и вызывает лишние CXPACKET/CXCONSUMER.",
+          command: "SELECT name, value_in_use FROM sys.configurations WHERE name IN (N'cost threshold for parallelism', N'max degree of parallelism');",
+          norm: "CTFP = 30..50; MAXDOP = 2..8 в зависимости от числа ядер в NUMA-ноде"
+        },
+        {
+          id: "mssql-cores",
+          title: "Проверено количество видимых и активных логических процессоров (лицензирование)",
+          severity: "recommended",
+          detail: "Standard Edition ограничен 4 сокетами или 24 ядрами.",
+          command: "SELECT COUNT(*) AS visible_online_schedulers FROM sys.dm_os_schedulers WHERE status = N'VISIBLE ONLINE' AND is_online = 1;",
+          norm: "Все выделенные ядра в статусе VISIBLE ONLINE"
+        },
+        {
+          id: "mssql-maint",
+          title: "Выполняются регламентные операции: индексы, статистика, CHECKDB и проверенные бэкапы",
+          severity: "critical",
+          detail: "Наличие бэкапа без тестового восстановления не гарантирует возврат в строй.",
+          norm: "Актуальные задания обслуживания (например, Ola Hallengren) и подтверждённый RTO"
+        }
+      ]}
+    />
+  </TabItem>
+  <TabItem label="PostgreSQL">
+    <AuditChecklist
+      storageKey="express-pg"
+      title="Экспресс-проверка PostgreSQL"
+      items={[
+        {
+          id: "pg-stat",
+          title: "Включён pg_stat_statements и track_io_timing",
+          severity: "critical",
+          detail: "Без pg_stat_statements и замера I/O невозможно быстро найти топ-запросы.",
+          command: "SHOW shared_preload_libraries;\nSHOW track_io_timing;",
+          norm: "pg_stat_statements загружен, track_io_timing = on"
+        },
+        {
+          id: "pg-mem",
+          title: "Проверены shared_buffers, effective_cache_size, work_mem и temp_buffers",
+          severity: "critical",
+          detail: "Завышенный work_mem при большом числе сессий 1С быстро приводит к OOM.",
+          command: "SELECT name, setting, unit FROM pg_settings WHERE name IN ('shared_buffers','effective_cache_size','work_mem','maintenance_work_mem','temp_buffers','max_connections');",
+          norm: "shared_buffers ~25% RAM; work_mem сбалансирован с max_connections"
+        },
+        {
+          id: "pg-autovacuum",
+          title: "Проверен autovacuum и отсутствие ручного cost_limit = 1",
+          severity: "critical",
+          detail: "Слишком низкий autovacuum_vacuum_cost_limit или отключённый autovacuum вызывают раздувание таблиц (bloat) и деградацию 1С.",
+          command: "SHOW autovacuum;\nSHOW autovacuum_vacuum_cost_limit;\nSHOW autovacuum_vacuum_scale_factor;",
+          norm: "autovacuum = on, scale_factor ~0.01–0.05, cost_limit >= 200 (часто 1000–2000 на NVMe)"
+        },
+        {
+          id: "pg-sync",
+          title: "Проверен режим synchronous_commit и политика резервного копирования",
+          severity: "critical",
+          detail: "synchronous_commit = off повышает риск потери последних транзакций при сбое питания/хоста.",
+          command: "SHOW synchronous_commit;",
+          norm: "on для критичных финбаз (либо осознанный off с пониманием RPO); регулярный pg_probackup / WAL-архив"
+        }
+      ]}
+    />
+  </TabItem>
+</Tabs>
+
+## Дальнейшие шаги
+
+- Для глубокой приёмки новой инфраструктуры перейдите к [чеклисту ввода сервера в продакшен](/audit-checklist/checklists/production-readiness/).
+- Если проблема происходит прямо сейчас (OOM, блокировки, 100% CPU) — откройте [аварийный triage (Runbooks)](/audit-checklist/checklists/incident-triage/).
+- Пошаговая методика включения версионирования в MS SQL для 1С (архивный разбор): [gilev.ru — snapshot1c](https://www.gilev.ru/snapshot1c/).

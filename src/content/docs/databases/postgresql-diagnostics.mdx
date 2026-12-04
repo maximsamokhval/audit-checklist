@@ -1,0 +1,264 @@
+---
+title: "PostgreSQL: Диагностика"
+description: "Диагностика PostgreSQL для 1С: pg_stat_statements (PG 13–17+), cache hit ratio, аномалии, checkpointer/bgwriter, блокировки, tt% и EXPLAIN ANALYZE"
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+SQL-запросы и метрики для поиска медленных запросов, проблем с кешем, блокировок, временных таблиц 1С и перекосов работы `checkpointer`/`autovacuum`.
+
+## 1. Топ тяжёлых запросов (`pg_stat_statements`)
+
+<Aside type="note" title="Совместимость версий PostgreSQL (13–17+)">
+Начиная с **PostgreSQL 13**, колонки `total_time` и `mean_time` переименованы в **`total_exec_time`** и **`mean_exec_time`**. В **PostgreSQL 17+** поля `blk_read_time`/`blk_write_time` переименованы в **`shared_blk_read_time`**, **`shared_blk_write_time`** и аналогичные для `local_`/`temp_`. Запросы ниже написаны под актуальные версии PG 13–17+.
+</Aside>
+
+Проверить структуру представления в текущей версии:
+
+```sql
+\d pg_stat_statements
+```
+
+### Топ-20 запросов по суммарному времени исполнения
+
+```sql
+SELECT
+    substring(query, 1, 80) AS short_query,
+    round(total_exec_time::numeric, 2) AS total_exec_ms,
+    calls,
+    round(mean_exec_time::numeric, 2) AS mean_ms,
+    round(stddev_exec_time::numeric, 2) AS stddev_ms,
+    rows,
+    shared_blks_hit,
+    shared_blks_read,
+    temp_blks_read + temp_blks_written AS temp_blks,
+    round((100.0 * total_exec_time / NULLIF(sum(total_exec_time) OVER (), 0))::numeric, 2) AS pct_total_time
+FROM pg_stat_statements
+ORDER BY total_exec_time DESC
+LIMIT 20;
+```
+
+На что смотреть в выводе:
+- **`pct_total_time`** — реальная доля нагрузки конкретного шаблона запроса на всю БД.
+- **`stddev_exec_time`** — большой разброс означает, что запрос работает нестабильно (часть вызовов быстрая, часть «выстреливает» на десятки секунд).
+- **`rows` vs `calls`** — если 1000 вызовов вернули 1 млрд строк, запрос тянет лишние данные на клиент/сервер 1С.
+- **`temp_blks_*`** — превышение `work_mem`, сортировки/хеши сброшены на диск.
+- **`shared_blk_read_time` / `blk_read_time`** (при `track_io_timing = on`) — помогает отделить проблему медленных дисков от нагрузки на CPU.
+
+Сброс накопленной статистики после внесения изменений:
+
+```sql
+SELECT pg_stat_statements_reset();
+```
+
+## 2. Попадание в кеш (`Cache Hit Ratio`) и аномалии БД
+
+Доля данных, прочитанных из `shared_buffers` без обращения к диску/ОС. Хороший ориентир для OLTP (1С) — **> 95–99%** (при значении **< 90%** стоит проверить `shared_buffers`, общий объём RAM или запросы со сплошным сканированием больших таблиц):
+
+```sql
+SELECT
+    datname,
+    round(sum(blks_hit) * 100.0 / NULLIF(sum(blks_hit + blks_read), 0), 2) AS hit_ratio_pct
+FROM pg_stat_database
+GROUP BY datname
+ORDER BY hit_ratio_pct ASC NULLS LAST;
+```
+
+### Аномалии транзакций, дедлоки и временные файлы
+
+```sql
+SELECT
+    datname,
+    CASE
+        WHEN (xact_commit + xact_rollback) = 0 THEN 0
+        ELSE round((xact_commit * 100.0) / (xact_commit + xact_rollback), 2)
+    END AS commit_ratio_pct,
+    xact_rollback,
+    deadlocks,
+    conflicts,
+    temp_files,
+    pg_size_pretty(temp_bytes) AS temp_size
+FROM pg_stat_database
+ORDER BY temp_bytes DESC;
+```
+
+- **Рост `xact_rollback`** — частые откаты транзакций (конфликты, ошибки в коде 1С, таймауты).
+- **`conflicts`** — конфликты запросов на реплике.
+- **`deadlocks`** — взаимные блокировки; детали всегда смотрите в логах PostgreSQL и [ТЖ 1С (`TDEADLOCK`)](/audit-checklist/tech-journal/configs/#расследование-управляемых-блокировок).
+- **`temp_files` / `temp_bytes`** — операции сортировки и временных данных не помещаются в `work_mem` и уходят на диск.
+
+## 3. Checkpointer и Background Writer
+
+- **Checkpointer** периодически синхронизирует грязные страницы из `shared_buffers` на диск:
+  - плановые контрольные точки по таймауту (`num_timed` / `checkpoints_timed`) — нормальная сглаженная работа;
+  - внеплановые по объёму WAL (`num_requested` / `checkpoints_req`) — если их больше, чем плановых, СУБД работает в стрессовом режиме. Увеличивайте `max_wal_size` (устаревший `checkpoint_segments` из PG 9.4 удалён).
+- **Background Writer** (`bgwriter`) постоянно сбрасывает часть грязных страниц, чтобы рабочие процессы (backends) всегда имели чистые страницы и не делали `fsync` самостоятельно:
+  - высокий `maxwritten_clean` — `bgwriter` упирается в лимит за цикл (проверьте `bgwriter_lru_maxpages` / `bgwriter_delay`);
+  - ненулевой `buffers_backend_fsync` (в PG ≤ 16) — бэкенды вынуждены сами делать `fsync`, узкое место в дисковой подсистеме или настройках записи.
+
+<Aside type="note" title="Изменение системных представлений в PostgreSQL 17+">
+В **PostgreSQL 17** статистика контрольных точек вынесена из `pg_stat_bgwriter` в отдельную view **`pg_stat_checkpointer`** (`num_timed`, `num_requested`), а в **PostgreSQL 16+** добавлена детальная view **`pg_stat_io`** по всем типам операций ввода-вывода.
+</Aside>
+
+```sql
+-- Для PostgreSQL 17+:
+SELECT num_timed, num_requested, write_time, sync_time, buffers_written
+FROM pg_stat_checkpointer;
+SELECT buffers_clean, maxwritten_clean, buffers_alloc FROM pg_stat_bgwriter;
+
+-- Для PostgreSQL <= 16:
+-- SELECT checkpoints_timed, checkpoints_req, buffers_clean, maxwritten_clean, buffers_backend, buffers_backend_fsync FROM pg_stat_bgwriter;
+```
+
+![Иллюстрация соотношения плановых и внеплановых контрольных точек](../../../assets/images/pg-bgwriter-checkpoints.png)
+
+![Иллюстрация метрик background writer](../../../assets/images/pg-bgwriter-buffers.png)
+
+## 4. Последовательные сканирования таблиц (`Seq Scan`)
+
+Само число `seq_scan` на крошечных справочниках не страшно. Проблему показывает **среднее число строк за одно сканирование (`seq_tup_read / seq_scan`)** на крупных таблицах:
+
+```sql
+SELECT
+    schemaname,
+    relname,
+    pg_size_pretty(pg_relation_size(relid)) AS size,
+    seq_scan,
+    seq_tup_read,
+    round(seq_tup_read::numeric / NULLIF(seq_scan, 0), 0) AS seq_tup_avg
+FROM pg_stat_user_tables
+WHERE seq_tup_read > 0
+  AND pg_relation_size(relid) > 10 * 1024 * 1024 -- таблицы крупнее 10 МБ
+ORDER BY seq_tup_read DESC
+LIMIT 20;
+```
+
+## 5. Полезные запросы для 1С + PostgreSQL
+
+### Оценка нагрузки I/O по базам (`pg_stat_io` для PG 16+ и `pg_stat_database`)
+
+```sql
+-- Объём обращений по базам (без некорректного кросс-джойна с pg_stat_statements)
+SELECT
+    datname AS database_name,
+    tup_returned,
+    tup_fetched,
+    tup_inserted + tup_updated + tup_deleted AS total_writes,
+    blks_read,
+    blks_hit
+FROM pg_stat_database
+WHERE datname IS NOT NULL
+ORDER BY blks_read DESC;
+
+-- Детальная матрица I/O в PostgreSQL 16+:
+-- SELECT backend_type, object, context, reads, writes, extends, fsyncs FROM pg_stat_io WHERE reads + writes > 0 ORDER BY reads + writes DESC;
+```
+
+### Размер временных таблиц 1С (`tt%`)
+
+```sql
+SELECT
+    relnamespace::regnamespace AS schema_name,
+    count(*) AS tt_count,
+    pg_size_pretty(sum(pg_relation_size(oid))) AS tt_size
+FROM pg_class
+WHERE relname LIKE 'tt%'
+  AND relkind IN ('r', 't')
+GROUP BY 1
+ORDER BY sum(pg_relation_size(oid)) DESC;
+```
+
+### Транзакции, ожидающие на блокировках (кто кого блокирует)
+
+```sql
+SELECT
+    blocked_locks.pid AS blocked_pid,
+    blocked_activity.usename AS blocked_user,
+    blocking_locks.pid AS blocking_pid,
+    blocking_activity.usename AS blocking_user,
+    now() - blocked_activity.query_start AS blocked_duration,
+    left(blocked_activity.query, 200) AS blocked_statement,
+    left(blocking_activity.query, 200) AS blocking_statement,
+    blocked_activity.application_name AS blocked_app,
+    blocking_activity.application_name AS blocking_app
+FROM pg_catalog.pg_locks AS blocked_locks
+JOIN pg_catalog.pg_stat_activity AS blocked_activity
+    ON blocked_activity.pid = blocked_locks.pid
+JOIN pg_catalog.pg_locks AS blocking_locks
+    ON blocking_locks.locktype = blocked_locks.locktype
+    AND blocking_locks.database IS NOT DISTINCT FROM blocked_locks.database
+    AND blocking_locks.relation IS NOT DISTINCT FROM blocked_locks.relation
+    AND blocking_locks.page IS NOT DISTINCT FROM blocked_locks.page
+    AND blocking_locks.tuple IS NOT DISTINCT FROM blocked_locks.tuple
+    AND blocking_locks.virtualxid IS NOT DISTINCT FROM blocked_locks.virtualxid
+    AND blocking_locks.transactionid IS NOT DISTINCT FROM blocked_locks.transactionid
+    AND blocking_locks.classid IS NOT DISTINCT FROM blocked_locks.classid
+    AND blocking_locks.objid IS NOT DISTINCT FROM blocked_locks.objid
+    AND blocking_locks.objsubid IS NOT DISTINCT FROM blocked_locks.objsubid
+    AND blocking_locks.pid != blocked_locks.pid
+JOIN pg_catalog.pg_stat_activity AS blocking_activity
+    ON blocking_activity.pid = blocking_locks.pid
+WHERE NOT blocked_locks.granted;
+```
+
+### Текущие блокировки в базе
+
+```sql
+SELECT
+    l.pid,
+    l.mode,
+    d.datname,
+    c.relname,
+    l.granted,
+    l.virtualtransaction
+FROM pg_locks AS l
+LEFT JOIN pg_database AS d ON l.database = d.oid
+LEFT JOIN pg_class AS c ON l.relation = c.oid
+ORDER BY l.granted ASC, d.datname, c.relname;
+```
+
+### Размер таблиц (данные, индексы и TOAST)
+
+```sql
+SELECT
+    nspname AS table_schema,
+    relname AS table_name,
+    row_estimate,
+    pg_size_pretty(total_bytes) AS total,
+    pg_size_pretty(table_bytes) AS table_only,
+    pg_size_pretty(index_bytes) AS indexes,
+    pg_size_pretty(toast_bytes) AS toast
+FROM (
+    SELECT
+        *,
+        total_bytes - index_bytes - coalesce(toast_bytes, 0) AS table_bytes
+    FROM (
+        SELECT
+            n.nspname,
+            c.relname,
+            c.reltuples AS row_estimate,
+            pg_total_relation_size(c.oid) AS total_bytes,
+            pg_indexes_size(c.oid) AS index_bytes,
+            pg_total_relation_size(c.reltoastrelid) AS toast_bytes
+        FROM pg_class AS c
+        LEFT JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE c.relkind = 'r'
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+    ) AS raw_sizes
+) AS sized
+ORDER BY total_bytes DESC
+LIMIT 30;
+```
+
+## 6. Разбор планов (`EXPLAIN (ANALYZE, BUFFERS)`) и логов (`pgBadger`)
+
+- Для анализа тяжёлых запросов снимайте план с буферами: `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ...`.
+- **Подводный камень параллелизма**: даже если индекс добавлен и `max_parallel_workers_per_gather` увеличен, узлы агрегации без поддержки `Partial/Finalize` (например, ряд агрегатных функций расширений вроде PostGIS `st_makeline`/`st_union` или сложных оконных/пользовательских агрегатов) будут показывать `"Parallel Aware": false` и выполняться в один поток — в таких кейсах помогает предварительная агрегация или декомпозиция запроса.
+- Для визуального отчёта по логам PostgreSQL используйте [pgBadger](https://github.com/darold/pgbadger).
+
+## Источники
+
+- [Habr — Deep dive into PostgreSQL internal statistics (Алексей Лесовский)](https://habr.com/ru/post/505440/)
+- [Инфостарт — Простое обнаружение проблем производительности в PostgreSQL](https://infostart.ru/1c/articles/1198118/)
+- [Data Egret — Useful DBA tools (pg-utils)](https://github.com/dataegret/pg-utils)
+- [Cybertec — 3 ways to detect slow queries in PostgreSQL](https://www.cybertec-postgresql.com/en/3-ways-to-detect-slow-queries-in-postgresql/)

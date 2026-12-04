@@ -1,0 +1,281 @@
+---
+title: "Шаблоны logcfg.xml"
+description: "Готовые конфигурации технологического журнала 1С (logcfg.xml) для MS SQL и PostgreSQL: дежурный сбор, долгие события, блокировки TLOCK/TDEADLOCK и поиск контекста"
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+## Где размещать `logcfg.xml` и как задать права
+
+<Tabs>
+<TabItem label="Windows">
+
+1. Создайте файл `logcfg.xml` в каталоге `C:\Program Files\1cv8\conf\` (или `C:\Program Files\1cv8\<версия>\bin\conf\`).
+2. Создайте целевой каталог (например, `C:\TechJournal`) и выдайте **полные права (Full Control)** учётной записи, под которой запущена служба агента сервера 1С (`ragent` / `rphost`).
+
+</TabItem>
+<TabItem label="Linux">
+
+1. Разместите `logcfg.xml` в `/opt/1cv8/conf/logcfg.xml`.
+2. Создайте каталог (например, `/var/log/1c/techlog`) и назначьте владельцем пользователя кластера (`usr1cv8:grp1cv8`):
+```bash
+sudo mkdir -p /var/log/1c/techlog
+sudo chown -R usr1cv8:grp1cv8 /var/log/1c/techlog
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution" title="Следите за объёмом диска и латинскими путями">
+- Параметр `history="24"` задаёт глубину хранения в часах (для дежурного достаточно 24–72 ч, для плотных трассировок `TLOCK`/`CALL` — 2–4 ч).
+- Проверяйте, чтобы в путях `location` не было кириллических символов (частая скрытая ошибка: русская `С:` или `query1с` вместо латинских `C:` и `query1c` — тогда 1С не пишет лог).
+</Aside>
+
+---
+
+## 1. Дежурный шаблон ТЖ (постоянный фон)
+
+Собирает исключения (с подавлением шума `SprScndInfo` на базах без разделителей), ошибки запросов, долгие запросы > 30 сек, пики памяти `CALL > 100 МБ`, `TDEADLOCK`, `TTIMEOUT`, откаты транзакций и события кластера (`ADMIN`, `ATTN`, `PROC`).
+
+<Tabs>
+  <TabItem label="Для 1С + MS SQL">
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <!-- Исключения (кроме штатного SprScndInfo для баз без разделителей) -->
+   <log location="C:\TechJournal\excp" history="24">
+      <event>
+         <eq property="name" value="EXCP" />
+         <ne property="Exception" value="9db1fa37-b455-4f3f-b8dd-7de0ea7d6da3" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <!-- Ошибки запросов -->
+   <log location="C:\TechJournal\qerr" history="24">
+      <event>
+         <eq property="name" value="QERR" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <!-- Длительные запросы более 30 секунд -->
+   <log location="C:\TechJournal\query1c" history="24">
+      <event>
+         <eq property="Name" value="SDBL" />
+         <ge property="Durationus" value="30000000" />
+      </event>
+      <event>
+         <eq property="Name" value="DBMSSQL" />
+         <ge property="Durationus" value="30000000" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <!-- Пиковое потребление памяти вызовом (> 100 МБ) -->
+   <log location="C:\TechJournal\memorypeak" history="24">
+      <event>
+         <eq property="name" value="CALL" />
+         <gt property="MemoryPeak" value="100000000" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <!-- Взаимные блокировки и таймауты -->
+   <log location="C:\TechJournal\TDEADLOCK" history="24">
+      <event>
+         <eq property="Name" value="TDEADLOCK" />
+      </event>
+      <property name="all" />
+   </log>
+   <log location="C:\TechJournal\TTIMEOUT" history="24">
+      <event>
+         <eq property="name" value="TTIMEOUT" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <!-- Установка флага отката транзакции -->
+   <log location="C:\TechJournal\setRollbackOnly" history="24">
+      <event>
+         <eq property="name" value="SDBL" />
+         <eq property="func" value="setRollbackOnly" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <!-- Администрирование и процессы кластера -->
+   <log location="C:\TechJournal\admin" history="24">
+      <event>
+         <eq property="name" value="ADMIN" />
+      </event>
+      <event>
+         <eq property="name" value="ATTN" />
+      </event>
+      <event>
+         <eq property="name" value="PROC" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <dump create="false" type="0" prntscrn="false" />
+</config>
+```
+
+  </TabItem>
+  <TabItem label="Для 1С + PostgreSQL">
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <log location="/var/log/1c/techlog/excp" history="24">
+      <event>
+         <eq property="name" value="EXCP" />
+         <ne property="Exception" value="9db1fa37-b455-4f3f-b8dd-7de0ea7d6da3" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <log location="/var/log/1c/techlog/qerr" history="24">
+      <event>
+         <eq property="name" value="QERR" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <!-- Длительные запросы 1С и PostgreSQL более 30 секунд -->
+   <log location="/var/log/1c/techlog/query1c" history="24">
+      <event>
+         <eq property="Name" value="SDBL" />
+         <ge property="Durationus" value="30000000" />
+      </event>
+      <event>
+         <eq property="Name" value="DBPOSTGRS" />
+         <ge property="Durationus" value="30000000" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <log location="/var/log/1c/techlog/memorypeak" history="24">
+      <event>
+         <eq property="name" value="CALL" />
+         <gt property="MemoryPeak" value="100000000" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <log location="/var/log/1c/techlog/TDEADLOCK" history="24">
+      <event>
+         <eq property="Name" value="TDEADLOCK" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <log location="/var/log/1c/techlog/TTIMEOUT" history="24">
+      <event>
+         <eq property="name" value="TTIMEOUT" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <log location="/var/log/1c/techlog/admin" history="24">
+      <event>
+         <eq property="name" value="ADMIN" />
+      </event>
+      <event>
+         <eq property="name" value="ATTN" />
+      </event>
+      <event>
+         <eq property="name" value="PROC" />
+      </event>
+      <property name="all" />
+   </log>
+
+   <dump create="false" type="0" prntscrn="false" />
+</config>
+```
+
+  </TabItem>
+</Tabs>
+
+---
+
+## 2. Целевые шаблоны под конкретное расследование
+
+### Длительные события любых типов (> 20 сек)
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <log location="C:\TechJournal\LongEvents" history="28">
+      <event>
+         <ne property="Name" value="" />
+         <ge property="Durationus" value="20000000" />
+      </event>
+      <property name="all" />
+   </log>
+</config>
+```
+
+### Расследование управляемых блокировок
+
+`TLOCK` пишет каждую блокировку (объём лога может расти очень быстро), поэтому ставьте короткую глубину `history="4"` и обязательно включайте сбор только на время расследования:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <log location="C:\TechJournal\TLOCKS" history="4">
+      <event>
+         <eq property="Name" value="TLOCK" />
+      </event>
+      <event>
+         <eq property="Name" value="TTIMEOUT" />
+      </event>
+      <event>
+         <eq property="Name" value="TDEADLOCK" />
+      </event>
+      <property name="all" />
+   </log>
+</config>
+```
+
+### Поиск контекста 1С по тексту SQL-запроса
+
+Когда из Query Store, `pg_stat_statements` или трассировки известен проблемный запрос к таблице (например, `_AccumRg105`), фильтр по свойству `Sql` покажет модуль и строку конфигурации в `Context`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <log location="C:\TechJournal\Query" history="2">
+      <event>
+         <eq property="Name" value="DBMSSQL" />
+         <!-- Для PostgreSQL замените DBMSSQL на DBPOSTGRS -->
+         <like property="Sql" value="%AccumRg105%" />
+      </event>
+      <property name="all" />
+   </log>
+</config>
+```
+
+*(Указывайте максимально точный фильтр по имени таблицы или `Durationus`, чтобы не перегружать диск.)*
+
+### Сбор исключений с контекстом без шума `SprScndInfo`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <log location="C:\TechJournal\excp" history="168">
+      <event>
+         <eq property="name" value="EXCP" />
+         <like property="p:processName" value="%" />
+         <ne property="Exception" value="9db1fa37-b455-4f3f-b8dd-7de0ea7d6da3" />
+      </event>
+      <event>
+         <eq property="name" value="EXCPCNTX" />
+         <like property="p:processName" value="%" />
+      </event>
+      <property name="all" />
+   </log>
+</config>
+```
