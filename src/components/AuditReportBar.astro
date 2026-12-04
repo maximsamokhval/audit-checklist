@@ -1,0 +1,188 @@
+---
+interface Props {
+	reportTitle?: string;
+}
+
+const { reportTitle = 'Звіт за результатами аудиту' } = Astro.props;
+---
+
+<div class="audit-report-bar not-content" data-audit-report-bar data-report-title={reportTitle}>
+	<div>
+		<div class="audit-report-bar__summary" data-report-summary>Підрахунок пунктів...</div>
+		<div class="audit-report-bar__sub">
+			Єдиний експорт паспорта системи та всіх чеклістів сторінки у форматі Markdown (українською мовою)
+		</div>
+	</div>
+	<div class="audit-checklist__actions">
+		<button type="button" class="audit-checklist__btn audit-checklist__btn--primary" data-report-copy-all>
+			Скопіювати повний звіт (MD)
+		</button>
+		<button type="button" class="audit-checklist__btn" data-report-copy-issues>
+			Лише проблеми
+		</button>
+		<button type="button" class="audit-checklist__btn" data-report-download>
+			Завантажити .md
+		</button>
+	</div>
+</div>
+
+<script>
+	function collectPageReport(reportTitle: string, onlyIssues: boolean): string {
+		const now = new Date();
+		const stamp = now.toISOString().slice(0, 16).replace('T', ' ');
+		const lines: string[] = [
+			`# ${reportTitle}`,
+			'',
+			`- **Дата перевірки (UTC):** ${stamp}`,
+			`- **Сторінка методики:** ${window.location.href}`,
+			'',
+		];
+
+		const passport = document.querySelector<HTMLElement>('[data-audit-passport]');
+		if (passport) {
+			const filled = Array.from(passport.querySelectorAll<HTMLInputElement>('[data-passport-field]'))
+				.map((input) => ({
+					label: input.dataset.passportLabel ?? '',
+					value: input.value.trim(),
+				}))
+				.filter((item) => item.value.length > 0);
+			if (filled.length > 0) {
+				lines.push('## Паспорт системи', '', '| Параметр | Значення |', '| --- | --- |');
+				filled.forEach((item) => lines.push(`| ${item.label} | ${item.value} |`));
+				lines.push('');
+			}
+		}
+
+		const checklists = Array.from(document.querySelectorAll<HTMLElement>('[data-audit-checklist]'));
+		let total = 0;
+		let okCount = 0;
+		let failCount = 0;
+		let critFailCount = 0;
+		let naCount = 0;
+
+		checklists.forEach((list) => {
+			list.querySelectorAll<HTMLElement>('[data-item-id]').forEach((row) => {
+				total += 1;
+				const status = row.dataset.status ?? 'pending';
+				if (status === 'ok') okCount += 1;
+				if (status === 'na') naCount += 1;
+				if (status === 'fail') {
+					failCount += 1;
+					if (row.dataset.severity === 'critical') critFailCount += 1;
+				}
+			});
+		});
+
+		const pendingCount = total - okCount - failCount - naCount;
+		lines.push(
+			'## Зведення',
+			'',
+			`- **Усього пунктів:** ${total}`,
+			`- **OK:** ${okCount} | **Проблеми:** ${failCount} (критичних: ${critFailCount}) | **N/A:** ${naCount} | **Не перевірено:** ${pendingCount}`,
+			'',
+		);
+
+		checklists.forEach((list) => {
+			const sectionTitle =
+				list.querySelector<HTMLElement>('.audit-checklist__title')?.textContent?.trim() ?? 'Розділ';
+			const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-item-id]'));
+			const filteredRows = onlyIssues
+				? rows.filter((row) => row.dataset.status === 'fail' || (row.dataset.status === 'pending' && row.dataset.severity === 'critical'))
+				: rows;
+
+			if (filteredRows.length === 0) return;
+
+			lines.push(`## ${sectionTitle}`, '');
+			filteredRows.forEach((row) => {
+				const status = row.dataset.status ?? 'pending';
+				const title = row.dataset.title ?? '';
+				const severity = row.dataset.severity === 'critical' ? 'Критично' : 'Важливо';
+				const norm = row.dataset.norm ? ` *(Норма: ${row.dataset.norm})*` : '';
+				const note = row.querySelector<HTMLInputElement>('[data-note-input]')?.value.trim();
+				const noteText = note ? ` — **Факт:** ${note}` : '';
+				const mark = status === 'ok' ? 'x' : status === 'na' ? '-' : ' ';
+				const statusLabel =
+					status === 'ok'
+						? 'OK'
+						: status === 'fail'
+							? 'ПРОБЛЕМА'
+							: status === 'na'
+								? 'N/A'
+								: 'Не перевірено';
+				lines.push(`- [${mark}] **[${statusLabel} | ${severity}]** ${title}${norm}${noteText}`);
+			});
+			lines.push('');
+		});
+
+		return lines.join('\n');
+	}
+
+	function initAuditReportBars() {
+		document.querySelectorAll<HTMLElement>('[data-audit-report-bar]').forEach((bar) => {
+			if (bar.dataset.initialized === 'true') return;
+			bar.dataset.initialized = 'true';
+
+			const summaryEl = bar.querySelector<HTMLElement>('[data-report-summary]');
+			const copyAllBtn = bar.querySelector<HTMLButtonElement>('[data-report-copy-all]');
+			const copyIssuesBtn = bar.querySelector<HTMLButtonElement>('[data-report-copy-issues]');
+			const downloadBtn = bar.querySelector<HTMLButtonElement>('[data-report-download]');
+			const reportTitle = bar.dataset.reportTitle ?? 'Звіт аудиту';
+
+			const updateSummary = () => {
+				let total = 0;
+				let okCount = 0;
+				let failCount = 0;
+				let critFailCount = 0;
+				let naCount = 0;
+
+				document.querySelectorAll<HTMLElement>('[data-audit-checklist] [data-item-id]').forEach((row) => {
+					total += 1;
+					const status = row.dataset.status ?? 'pending';
+					if (status === 'ok') okCount += 1;
+					else if (status === 'na') naCount += 1;
+					else if (status === 'fail') {
+						failCount += 1;
+						if (row.dataset.severity === 'critical') critFailCount += 1;
+					}
+				});
+
+				if (summaryEl) {
+					summaryEl.textContent = `Усього: ${total} • OK: ${okCount} • Проблем: ${failCount} (критичних: ${critFailCount}) • N/A: ${naCount}`;
+				}
+			};
+
+			const copyWithFeedback = async (btn: HTMLButtonElement | null, onlyIssues: boolean) => {
+				if (!btn) return;
+				const prev = btn.textContent;
+				try {
+					await navigator.clipboard.writeText(collectPageReport(reportTitle, onlyIssues));
+					btn.textContent = 'Скопійовано!';
+					setTimeout(() => {
+						btn.textContent = prev;
+					}, 1800);
+				} catch {
+					btn.textContent = 'Помилка буфера';
+				}
+			};
+
+			copyAllBtn?.addEventListener('click', () => copyWithFeedback(copyAllBtn, false));
+			copyIssuesBtn?.addEventListener('click', () => copyWithFeedback(copyIssuesBtn, true));
+			downloadBtn?.addEventListener('click', () => {
+				const md = collectPageReport(reportTitle, false);
+				const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement('a');
+				a.href = url;
+				a.download = `audit-report-${new Date().toISOString().slice(0, 10)}.md`;
+				a.click();
+				URL.revokeObjectURL(url);
+			});
+
+			document.addEventListener('audit-checklist:change', updateSummary);
+			updateSummary();
+		});
+	}
+
+	initAuditReportBars();
+	document.addEventListener('astro:page-load', initAuditReportBars);
+</script>

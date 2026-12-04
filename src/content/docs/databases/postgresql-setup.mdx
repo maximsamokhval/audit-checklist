@@ -1,107 +1,131 @@
 ---
-title: "PostgreSQL: Настройка"
-description: "Конфигурация postgresql.conf под 1С на Linux и Windows: память, WAL, autovacuum, pg_stat_statements, synchronous_commit и резервное копирование"
+title: "PostgreSQL: Налаштування"
+description: "Конфігурація postgresql.conf під 1С:Підприємство (13–17+ / Postgres Pro): max_locks_per_transaction, jit=off, памʼять, WAL, autovacuum, PgBouncer та бекапи PITR"
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-Рекомендации по базовой настройке PostgreSQL / Postgres Pro для промышленной эксплуатации с 1С:Предприятием (актуально для версий 13–17+).
+Рекомендації з базового та production-налаштування **PostgreSQL / Postgres Pro** (актуально для версій **13–17+**) для роботи з `1С:Підприємство`.
 
-## 1. Включение `pg_stat_statements` и телеметрии I/O
+## 1. Увімкнення `pg_stat_statements` і телеметрії I/O
 
-Чтобы собирать статистику по тяжёлым запросам без заметных накладных расходов, добавьте модуль в `postgresql.conf` и перезапустите службу PostgreSQL:
+Додайте модуль у `postgresql.conf` та перезапустіть службу PostgreSQL:
 
 ```ini
 shared_preload_libraries = 'pg_stat_statements'
 track_io_timing = on
-# Для длинных SQL-запросов (например, сложные отчёты 1С или Hibernate/Java) увеличьте лимит:
+# Для довгих SQL-запитів (складні звіти 1С / динамічні списки) збільшіть ліміт тексту:
 track_activity_query_size = 32768
 ```
 
-Затем создайте расширение в нужной базе:
+Створіть розширення у кожній робочій БД:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 ```
 
-## 2. Базовые параметры `postgresql.conf`
+## 2. Ключові параметри `postgresql.conf` під 1С
 
 <Tabs>
-<TabItem label="Память и планировщик">
+<TabItem label="Памʼять і планувальник">
 
-- **`shared_buffers`** — ~**25% доступной RAM** (для выделенного сервера БД с 64 ГБ ОЗУ — около `16GB`; на Windows в старых версиях избегайте чрезмерного завышения, ориентируйтесь на тесты и методику 1С/ИТС).
-- **`effective_cache_size`** — оценка памяти, доступной для кеша PostgreSQL + файлового кеша ОС: обычно **50–75% RAM** (`RAM - shared_buffers` с небольшим запасом для ОС и процессов 1С, если они на том же хосте).
-- **`work_mem`** — лимит памяти **на одну операцию сортировки/хеширования в одном запросе**. Одна сессия может выделить `work_mem` несколько раз, поэтому:
-  - не ставьте сразу `512MB` при `max_connections = 200+`, иначе 100 активных запросов вызовут OOM;
-  - разумный старт для 1С — **`32MB–128MB`** (или `RAM / (max_connections * 2..4)`), а для специфичных тяжёлых расчётов повышайте локально на уровне сессии.
-- **`maintenance_work_mem`** — память для `VACUUM`, `CREATE INDEX`, `ANALYZE`: обычно **`1GB–2GB`** (ускоряет обслуживание без влияния на обычные сессии).
-- **`temp_buffers`** — лимит памяти для временных таблиц (`tt%` в 1С) внутри сессии: **`64MB–256MB`** (зависит от числа активных сеансов).
-- **`max_connections`** — задавайте с запасом под число рабочих процессов 1С + фоновые/мониторинг (например, `100–300`, лишние сотни неиспользуемых соединений снижают эффективность).
-- **`random_page_cost`** — стоимость случайного чтения страницы: **`1.1–1.3`** для SSD/NVMe, **`1.5–2.0`** для классического RAID HDD. Завышенное значение толкает планировщик к лишним `Seq Scan`.
-
-</TabItem>
-
-<TabItem label="WAL и контрольные точки (Checkpoints)">
-
-- **`min_wal_size` / `max_wal_size`** — управляют частотой контрольных точек по объёму WAL (заменили устаревший параметр `checkpoint_segments` из PG 9.4). Для нагруженных баз 1С: например, `min_wal_size = 2GB`, `max_wal_size = 8GB..16GB` (в зависимости от скорости записи и времени восстановления).
-- **`checkpoint_timeout`** — интервал плановых контрольных точек (обычно `15min`–`30min`).
-- **`checkpoint_completion_target`** — **`0.9`** (в PG 14+ это значение по умолчанию): сглаживает запись грязных страниц на диск в течение всего интервала.
-- **`wal_sync_method`**:
-  - для **Linux**: **`fdatasync`** (по умолчанию и оптимально);
-  - для **Windows**: по тестам часто используют **`open_datasync`**.
-- **`synchronous_commit`**:
-  - `on` — строгая гарантия сохранности зафиксированных транзакций;
-  - `off` — **ОПАСНО!** Отключает ожидание `fsync` WAL при коммите: значительно ускоряет короткие транзакции, но создаёт риск потери последних ~0.5–1 секунды подтверждённых транзакций при сбое питания/ОС (целостность самой БД при этом сохраняется). Применяйте только осознанно после согласования RPO с бизнесом.
+- **`shared_buffers`** — ~**25% загальної RAM** (для виділеного сервера БД із 64 ГБ ОЗУ — близько `16GB`; на Windows не завищуйте надмірно).
+- **`effective_cache_size`** — оцінка *сумарної* памʼяті, доступної для кешування даних ( **`shared_buffers` + файловий кеш ОС** ): зазвичай **50–75% від загальної RAM** сервера (наприклад, на виділеному сервері 64 ГБ — `48GB`).
+- **`work_mem`** — ліміт памʼяті **на одну операцію сортування/хешування**. Одна сесія 1С може виділити кілька блоків `work_mem`:
+  - орієнтовна безпечна оцінка: `(RAM − shared_buffers − запас_ОС_4..8GB) / (max_connections × 2..4)`;
+  - практичний старт для 1С — **`32MB–128MB`**, підвищуйте лише точково при потребі, щоб уникнути OOM при піку зʼєднань.
+- **`maintenance_work_mem`** — памʼять під `VACUUM`, `CREATE INDEX`, `ANALYZE`: **`1GB–2GB`**.
+- **`temp_buffers`** — памʼять сесії під тимчасові таблиці `tt%` в 1С: **`64MB–256MB`**.
+- **`max_connections`** — із запасом під процеси `rphost`, фонові та моніторинг (`150–400`; для захисту від шторму конектів використовуйте `PgBouncer` виключно у `session`-режимі).
+- **`random_page_cost`** — **`1.1–1.3`** для SSD/NVMe, **`1.5–2.0`** для класичного RAID HDD.
 
 </TabItem>
 
-<TabItem label="Autovacuum (1С нагрузка)">
+<TabItem label="Обовʼязкові 1С-специфічні налаштування">
 
-Для 1С с постоянными временными таблицами и обновлениями регистров стандартные пороги `autovacuum` (`0.2` / `0.1`) срабатывают слишком поздно, вызывая раздувание таблиц (bloat) и деградацию статистики.
+<Aside type="caution" title="Чому стандартний PostgreSQL падає на 1С">
+Без коригування кількох параметрів нижче типові запити 1С із безліччю тимчасових таблиць і обʼєктів падають або різко деградують навіть на потужному сервері.
+</Aside>
+
+```ini
+# 1. Критично для 1С! Дефолт 64 призводить до "out of shared memory / increase max_locks_per_transaction"
+max_locks_per_transaction = 256
+
+# 2. JIT (PG 12–17+) на частих коротких запитах 1С зазвичай дає шкідливий оверхед компіляції:
+jit = off
+
+# 3. Захист від переповнення диска runaway-сортуваннями/звітами (наприклад, 20–50 ГБ на запит):
+temp_file_limit = 32GB
+
+# 4. Послідовні та типові 1С-опції:
+standard_conforming_strings = on
+escape_string_warning = off
+# Таймаут на завіслу "idle in transaction" сесію (напр., після краху клієнта) — обережно погодьте з довгими фоновими!
+# idle_in_transaction_session_timeout = '30min'
+from_collapse_limit = 8
+join_collapse_limit = 8
+effective_io_concurrency = 200 # для SSD / NVMe
+```
+
+*(У **Postgres Pro** для 1С також перевіряйте підключення модулів `online_analyze` та `plantuner` в `shared_preload_libraries` — вони оперативно оновлюють статистику тимчасових таблиць `tt%`.)*
+
+</TabItem>
+
+<TabItem label="WAL та контрольні точки (Checkpoints)">
+
+- **`min_wal_size` / `max_wal_size`** — регулюють частоту контрольних точок (у сучасних версіях замінили застарілий `checkpoint_segments`). Для навантажених БД 1С: наприклад, `min_wal_size = 2GB`, `max_wal_size = 8GB..16GB`.
+- **`checkpoint_timeout`** — **`15min`–`30min`**.
+- **`checkpoint_completion_target`** — **`0.9`** (у PG 14+ це значення за замовчуванням).
+- **`max_slot_wal_keep_size`** *(PG 13+)* — при реплікації обовʼязково обмежуйте утримання WAL неактивним слотом (напр. `50GB`), щоб падіння репліки не зупинило primary переповненням диска.
+- **`wal_sync_method`**: **`fdatasync`** для Linux, **`open_datasync`** (часто за тестами) для Windows.
+- **`synchronous_commit`**: `on` для фінансових і критичних баз; `off` припустимо лише після усвідомленого погодження RPO (ризик втрати останніх ~0.5–1 с транзакцій при збої живлення).
+
+</TabItem>
+
+<TabItem label="Autovacuum (навантаження 1С)">
+
+Через постійні тимчасові таблиці та оновлення підсумків стандартні пороги `autovacuum` (`0.2` / `0.1`) не встигають за базою 1С:
 
 ```ini
 autovacuum = on
-# Обычно 4–8 воркеров (или до половины ядер CPU при большом числе активных таблиц)
 autovacuum_max_workers = 4
-# На быстрых SSD/NVMe НЕ занижайте cost_limit (в старой заметке была опечатка = 1, что парализует vacuum!).
-# Базовый дефолт в PG >= 12 — 200; для нагруженной 1С обычно поднимают до 1000–2000:
+# За замовчуванням у PG autovacuum_vacuum_cost_limit = -1 (успадковує vacuum_cost_limit = 200)
+# і ділиться між УСІМА воркерами! На NVMe/SSD піднімайте до 1000–2000 (і НІКОЛИ не ставте 1!):
 autovacuum_vacuum_cost_limit = 1000
 autovacuum_vacuum_cost_delay = 2ms
-# Чаще запускаем очистку и сбор статистики на больших таблицах 1С:
+# Частіший запуск очищення й збору статистики:
 autovacuum_vacuum_scale_factor = 0.01
 autovacuum_analyze_scale_factor = 0.005
 ```
 
-<Aside type="caution" title="Частая ошибка с autovacuum_vacuum_cost_limit">
-Никогда не устанавливайте `autovacuum_vacuum_cost_limit = 1`: при таком лимите воркер будет уходить в сон на каждой очищенной странице и база мгновенно зарастёт мёртвыми кортежами.
+<Aside type="caution" title="Типова помилка з autovacuum_vacuum_cost_limit = 1">
+Ніколи не виставляйте `autovacuum_vacuum_cost_limit = 1`: воркери спатимуть на кожній сторінці, а база стрімко заросте мертвими кортежами (`bloat`) й наблизиться до XID wraparound.
 </Aside>
 
 </TabItem>
 </Tabs>
 
-## 3. Специфика Linux vs Windows
+## 3. Специфіка Linux vs Windows, HA та пулінг (`PgBouncer`)
 
 <Tabs>
-<TabItem label="Linux (рекомендуется для 1С + PG)">
+<TabItem label="Linux (рекомендовано для 1С + PG)">
 
-- Настройте `vm.swappiness = 1`, отключите Transparent Huge Pages (`never`) и рассмотрите явные `HugePages` под `shared_buffers` (подробнее в [разделе Linux](/audit-checklist/os/linux/)).
-- Для резервного копирования с поддержкой инкрементов и PITR используйте **`pg_probackup`** (или `pgBackRest`).
+- Налаштуйте `vm.swappiness = 1`, вимкніть Transparent Huge Pages (`never`), активуйте явні `HugePages` під `shared_buffers` і використовуйте `noatime` (детальніше у [розділі Linux](/audit-checklist/os/linux/)).
+- Для HA використовуйте **Patroni + Streaming Replication**, а для пулера `PgBouncer` / `Odyssey` — **виключно режим `session pooling`** (див. [HA, Failover та DR (PITR)](/audit-checklist/monitoring/ha-and-dr/#3-postgresql-patroni-streaming-replication-та-pgbouncer)).
+- Для інкрементального резервного копіювання та PITR використовуйте **`pgBackRest`** або **`pg_probackup`**.
 
 </TabItem>
 <TabItem label="Windows">
 
-- Разместите кластер данных и `pg_wal` на томах NTFS с кластером **64 КБ** и добавьте каталог данных + `postgres.exe` в исключения антивируса.
-- Для автоматизации обслуживания на Windows можно опираться на скрипты вроде [anklav24/PostgreSQL-Scripts](https://github.com/anklav24/PostgreSQL-Scripts), но обязательно тестируйте восстановление с замером RTO.
+- Розмістіть кластер даних та `pg_wal` на томах NTFS із розміром кластера **64 КБ** і додайте каталог даних + `postgres.exe` у виключення антивіруса.
+- Регулярно перевіряйте PITR-відновлення із заміром фактичного RTO.
 
 </TabItem>
 </Tabs>
 
-## 4. Калькуляторы и источники
+## 4. Калькулятори та джерела
 
-- [PGTune](https://pgtune.leopard.in.ua/) — стартовая отправная точка генерации `postgresql.conf` (всегда требует донастройки под профиль 1С).
-- [Работа с PostgreSQL: настройка и масштабирование](https://postgresql.leopard.in.ua/) — справочное пособие по производительности и репликации.
-- [ИТС — Особенности использования PostgreSQL](https://its.1c.ru/db/metod8dev#browse:13:-1:1981:1987)
-- [ИТС — Настройки PostgreSQL для работы с 1С:Предприятием (часть 2)](https://its.1c.ru/db/metod8dev#content:5866:hdoc)
-- [Инфостарт — Держи данные в тепле, транзакции в холоде, а VACUUM в голоде](https://infostart.ru/1c/articles/1191667/) ([зеркало на is1c.ru](https://is1c.ru/career/blog/derzhi-dannye-v-teple-tranzaktsii-v-kholode-a-vacuum-v-golode/))
-- [Инфостарт — Немного о конфигурировании PostgreSQL](https://infostart.ru/1c/articles/325482/)
-- [EnterpriseDB — How to tune PostgreSQL for memory](https://www.enterprisedb.com/postgres-tutorials/how-tune-postgresql-memory)
+- [PGTune](https://pgtune.leopard.in.ua/) — стартова точка (завжди доналаштовуйте `max_locks_per_transaction`, `jit`, `autovacuum` під профіль 1С).
+- [ИТС — Особенности использования PostgreSQL с 1С](https://its.1c.ru/db/metod8dev#browse:13:-1:1981:1987)
+- [ИТС — Настройки PostgreSQL для 1С (часть 2)](https://its.1c.ru/db/metod8dev#content:5866:hdoc)
+- [Инфостарт — Держи данные в тепле, транзакции в холоде, а VACUUM в голоде](https://infostart.ru/1c/articles/1191667/)

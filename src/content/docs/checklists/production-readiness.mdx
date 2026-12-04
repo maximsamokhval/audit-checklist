@@ -1,241 +1,328 @@
 ---
-title: "Ввод сервера в продакшен"
-description: "Полный чеклист подготовки и приёмки серверов Windows, кластера 1С, MS SQL Server и мониторинга"
+title: "Ввід сервера у продакшен"
+description: "Повний чекліст підготовки та приймання серверів Windows, Linux, кластера 1С, MS SQL Server, PostgreSQL та моніторингу/SRE"
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 import AuditChecklist from '../../../components/AuditChecklist.astro';
+import AuditPassport from '../../../components/AuditPassport.astro';
+import AuditReportBar from '../../../components/AuditReportBar.astro';
 
-Чек-лист для ввода новых или мигрированных серверов в промышленную эксплуатацию. Сводка объединяет практические приёмочные карты для **Windows Server**, **Application Server 1С**, **MS SQL Server** и базового **мониторинга**.
+Чекліст для введення нових або мігрованих серверів у промислову експлуатацію (Windows, Linux, кластер 1С, MS SQL Server, PostgreSQL та контур моніторингу/SRE).
+
+<AuditReportBar reportTitle="Акт приймання серверів у продакшен" />
+
+<AuditPassport storageKey="prod-passport" title="Паспорт інфраструктури при введенні в продакшен" />
 
 <Tabs>
-  <TabItem label="Windows Server">
-    <AuditChecklist
-      storageKey="prod-windows"
-      title="Приёмка Windows Server"
-      items={[
-        {
-          id: "win-power",
-          title: "Установлен план электропитания «Высокая производительность»",
-          severity: "critical",
-          command: "powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
-          norm: "Active scheme: High performance"
-        },
-        {
-          id: "win-disk-64k",
-          title: "Тома под файлы БД и TempDB отформатированы с размером кластера NTFS 64 КБ",
-          severity: "critical",
-          detail: "Соответствует 8 страницам SQL Server по 8 КБ (1 экстент = 64 КБ) и снижает фрагментацию I/O.",
-          command: "fsutil fsinfo ntfsinfo D: | findstr /i \"Bytes Per Cluster\"",
-          norm: "Bytes Per Cluster : 65536"
-        },
-        {
-          id: "win-updates",
-          title: "Установлены актуальные обновления ОС и настроен контролируемый режим доставки",
-          severity: "recommended",
-          detail: "На критичных серверах запретите внезапную автоперезагрузку в рабочее время (установка обновлений строго в окно обслуживания).",
-          norm: "Нет неконтролируемых автоперезагрузок"
-        },
-        {
-          id: "win-av-excl",
-          title: "Настроены исключения антивируса (Windows Defender / EDR) вместо полного отключения защиты",
-          severity: "critical",
-          detail: "Исключить каталоги .mdf/.ldf/.ndf, бэкапов, srvinfo кластера 1С, ТЖ и исполняемые файлы sqlservr.exe, ragent.exe, rmngr.exe, rphost.exe.",
-          norm: "Антивирус не блокирует файловые операции БД и кластера"
-        },
-        {
-          id: "win-perf-opt",
-          title: "Оптимизация производительности (Processor Scheduling / Performance options)",
-          severity: "recommended",
-          detail: "Приоритет распределения времени процессора — фоновым службам (Background services), а не программам.",
-          norm: "Adjust for best performance of: Background services"
-        }
-      ]}
-    />
-  </TabItem>
+<TabItem label="Windows Server">
+<AuditChecklist
+  storageKey="prod-windows"
+  title="Приймання Windows Server"
+  items={[
+    {
+      id: "win-power",
+      title: "Встановлено план живлення «Висока продуктивність» (High performance) і вимкнено C-States у BIOS/VM",
+      severity: "critical",
+      command: "powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+      norm: "Active scheme: High performance"
+    },
+    {
+      id: "win-disk-64k",
+      title: "Томи під файли БД та TempDB відформатовано з розміром кластера NTFS 64 КБ",
+      severity: "critical",
+      detail: "Відповідає 8 сторінкам SQL Server по 8 КБ (1 екстент = 64 КБ) та знижує фрагментацію I/O. Команда нижче не залежить від мови Windows.",
+      command: "Get-CimInstance Win32_Volume -Filter \"DriveLetter='D:'\" | Select-Object DriveLetter,Label,BlockSize",
+      norm: "BlockSize : 65536"
+    },
+    {
+      id: "win-updates",
+      title: "Встановлено актуальні оновлення ОС та налаштовано керований режим перезавантажень",
+      severity: "recommended",
+      detail: "На критичних серверах заборонено раптові автоперезавантаження у робочий час — оновлення лише у погоджене вікно обслуговування.",
+      norm: "Автоматичне перезавантаження поза вікном робіт вимкнено"
+    },
+    {
+      id: "win-av-excl",
+      title: "Налаштовано виключення антивіруса (Defender / EDR) замість повного вимкнення захисту",
+      severity: "critical",
+      detail: "Виключити каталоги .mdf/.ldf/.ndf, PGDATA/pg_wal, бекапи, srvinfo, ТЖ/дампи та процеси sqlservr.exe, postgres.exe, ragent.exe, rmngr.exe, rphost.exe.",
+      norm: "Антивірус не блокує файловий обмін БД та кластера"
+    },
+    {
+      id: "win-perf-opt",
+      title: "Пріоритет розподілу CPU — фоновим службам (Background services) і перевірено PerfMon PID",
+      severity: "recommended",
+      detail: "У SystemPropertiesPerformance задати Background services; для PerfMon увімкнути ProcessNameFormat = 2 (rphost_PID).",
+      command: "reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\PerfProc\\Performance\" /v ProcessNameFormat /t REG_DWORD /d 2 /f",
+      norm: "Background services активовано; ProcessNameFormat = 2"
+    },
+    {
+      id: "win-net-ipv4",
+      title: "Пріоритет IPv4 вищий за IPv6 та розширено діапазон ефемерних портів TCP/UDP + AFD",
+      severity: "recommended",
+      detail: "ВАЖЛИВО: для старту 10000 максимальна кількість портів до 65535 дорівнює 55536 (при старті Zabbix 10050–10051 краще start=20000 num=45536). Ключ MaxUserPort у WS 2008+ застарів.",
+      command: "netsh int ipv4 show dynamicport tcp\nnetsh interface ipv6 show prefixpolicies",
+      norm: "::ffff:0:0/96 > ::/0 (напр. 45 > 40); dynamicport start=20000 num=45536 (або start=10000 num=55536)"
+    }
+  ]}
+/>
+</TabItem>
 
-  <TabItem label="Сервер 1С:Предприятие">
-    <AuditChecklist
-      storageKey="prod-1c"
-      title="Приёмка кластера и служб 1С"
-      items={[
-        {
-          id: "1c-prod-only",
-          title: "На рабочих серверах запущены только продуктивные кластеры с продуктивными базами",
-          severity: "critical",
-          norm: "Отсутствуют тестовые/учебные/dev-базы на прод-кластере"
-        },
-        {
-          id: "1c-ipv4",
-          title: "Приоритет IPv4 выше IPv6 на всех серверах кластера и СУБД",
-          severity: "recommended",
-          command: "netsh interface ipv6 show prefixpolicies",
-          norm: "::ffff:0:0/96 выше ::/0"
-        },
-        {
-          id: "1c-rphost-mem",
-          title: "Настроены лимиты памяти и перезапуск рабочих процессов rphost, а также количество ИБ/соединений на процесс",
-          severity: "critical",
-          detail: "Не занижайте искусственно число соединений/ИБ на процесс — запуск 100+ мелких rphost ведёт к перерасходу памяти и деградации кешей.",
-          norm: "Параметры рассчитаны по методике ИТС (5815)"
-        },
-        {
-          id: "1c-cluster-dir",
-          title: "Каталог кластера (-d) вынесен на быстрый том, и на нём отключено NTFS-сжатие",
-          severity: "critical",
-          detail: "В каталоге -d хранятся сеансовые данные и ЖР; сжатие NTFS резко снижает скорость работы.",
-          norm: "Атрибут Compress contents не установлен"
-        },
-        {
-          id: "1c-swpuser",
-          title: "При использовании swpuser.ini настроены права в локальной политике и профиль пользователя ОС",
-          severity: "recommended",
-          detail: "Пользователь ragent должен иметь права администратора и входить в политики «Adjust memory quotas for a process» и «Replace a process level token»; для учётных записей рабочих процессов и менеджеров должен существовать профиль Windows.",
-          norm: "Профиль создан, политики назначены"
-        },
-        {
-          id: "1c-db-users",
-          title: "Для каждой продуктивной ИБ создан отдельный логин СУБД, имя которого совпадает с именем ИБ",
-          severity: "recommended",
-          detail: "Позволяет мгновенно определить виновную базу в трассировках, DMV и мониторинге СУБД.",
-          norm: "1 продуктивная ИБ = 1 выделенный SQL-логин"
-        },
-        {
-          id: "1c-net-stack",
-          title: "Расширен сетевой стек Windows (Tcpip/AFD и диапазон динамических портов) под высокую нагрузку",
-          severity: "recommended",
-          detail: "Предотвращает исчерпание эфемерных портов при большом числе активных соединений.",
-          command: "netsh int ipv4 show dynamicport tcp",
-          norm: "Диапазон 10000–65535 (64510 портов), TcpTimedWaitDelay=30, MaxUserPort=65534"
-        },
-        {
-          id: "1c-drivers-fw",
-          title: "Установлен актуальный драйвер СУБД (MSOLEDBSQL 18/19 или sqlncli для legacy 8.3) и открыты порты кластера/RAS",
-          severity: "critical",
-          detail: "Проверены правила брандмауэра для портов ragent (1540), rmngr (1541), диапазона rphost (1560–1591) и RAS (1545).",
-          norm: "Кластерные порты доступны между узлами и закрыты снаружи"
-        },
-        {
-          id: "1c-web-logs",
-          title: "На веб-серверах (IIS / Apache) включён сбор access и error логов, настроены пулы и TLS",
-          severity: "recommended",
-          norm: "Логи пишутся с ротацией, веб-публикации работают по HTTPS"
-        },
-        {
-          id: "1c-tools-bginfo",
-          title: "Установлены утилиты диагностики (Process Explorer, RAMMap, ProcDump) и BgInfo",
-          severity: "recommended",
-          detail: "На рабочем столе/в C:\\Tools есть утилиты Sysinternals, а BgInfo отображает имя хоста, диски и IP.",
-          norm: "Готовый набор утилит для быстрого снятия дампов и диагностики"
-        },
-        {
-          id: "1c-tj-backup",
-          title: "Включён дежурный ТЖ, регламентный пересчёт итогов/агрегатов и проведено тестовое восстановление из бэкапа",
-          severity: "critical",
-          detail: "Должен быть зафиксирован реальный замер времени восстановления (RTO).",
-          norm: "Тестовый restore выполнен, время зафиксировано"
-        }
-      ]}
-    />
-  </TabItem>
+<TabItem label="Linux (1С та PG)">
+<AuditChecklist
+  storageKey="prod-linux"
+  title="Приймання Linux-сервера (1С та PostgreSQL)"
+  items={[
+    {
+      id: "lin-locales-hosts",
+      title: "Налаштовано локалі ОС (ru_RU.UTF-8 / uk_UA.UTF-8 / en_US.UTF-8) і чистий /etc/hosts без 127.0.1.1",
+      severity: "critical",
+      detail: "Запис 127.0.1.1 hostname у Debian/Ubuntu ламає мережеве зʼєднання вузлів кластера 1С по імені хоста. Для друкованих форм PDF у Linux-1С мають бути встановлені шрифти (Liberation / MS Core Fonts / fontconfig).",
+      command: "locale && hostname -I && grep -v '^#' /etc/hosts",
+      norm: "Коректні локалі; hostname резолвиться у реальний IP сервера; шрифти для PDF встановлені"
+    },
+    {
+      id: "lin-cpu-ntp",
+      title: "CPU governor переключено у performance, а системний час синхронізовано через chrony/NTP",
+      severity: "critical",
+      detail: "Розбіжність часу між серверами кластера й СУБД робить неможливою кореляцію ТЖ і логів БД.",
+      command: "cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || true\nchronyc tracking || timedatectl status",
+      norm: "governor = performance; time offset < 50 мс"
+    },
+    {
+      id: "lin-thp-hugepages",
+      title: "Вимкнено Transparent Huge Pages (THP = never) і налаштовано явні HugePages під PostgreSQL",
+      severity: "critical",
+      detail: "Після старту PG перевірте HugePages_Total та HugePages_Free у /proc/meminfo, щоб зарезервовані сторінки не простоювали марно.",
+      command: "cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag\ngrep -i HugePages /proc/meminfo",
+      norm: "THP [never]; HugePages активні та спожиті постмастером PG"
+    },
+    {
+      id: "lin-sysctl-nofile",
+      title: "Застосовано sysctl (swappiness=1, dirty_bytes, somaxconn) та ліміт відкритих файлів nofile >= 65536",
+      severity: "critical",
+      detail: "У systemd drop-in каталоги мають відповідати точному імені юніта (wildcard * у шляху .service.d не працює!).",
+      command: "sysctl vm.swappiness vm.dirty_background_bytes vm.dirty_bytes net.core.somaxconn\nsystemctl show -p LimitNOFILE postgresql 'srv1cv8*' 2>/dev/null | head -n 10",
+      norm: "vm.swappiness=1; LimitNOFILE >= 65536; для rphost перевірено MALLOC_ARENA_MAX=2 / jemalloc"
+    },
+    {
+      id: "lin-disk-fio-core",
+      title: "Перевірено опції монтування ФС (noatime), I/O планувальник (none/mq-deadline), тест fio та systemd-coredump",
+      severity: "recommended",
+      detail: "Підтверджена пропускна здатність і latency сховища через fio до запуску в прод, а при падіннях rphost налаштовано збір core dumps.",
+      command: "findmnt -no OPTIONS /var/lib/postgresql 2>/dev/null || df -hT\ncat /sys/block/*/queue/scheduler 2>/dev/null | head -n 5",
+      norm: "noatime увімкнено; scheduler none/mq-deadline на NVMe/VM; зафіксовані IOPS/latency через fio"
+    }
+  ]}
+/>
+</TabItem>
 
-  <TabItem label="MS SQL Server">
-    <AuditChecklist
-      storageKey="prod-mssql"
-      title="Приёмка экземпляра MS SQL Server"
-      items={[
-        {
-          id: "sql-lpim-ifi",
-          title: "Учётной записи службы SQL Server выданы права LPIM («Блокировка страниц в памяти») и IFI («Выполнение задач обслуживания тома»)",
-          severity: "critical",
-          detail: "LPIM защищает Buffer Pool от выгрузки в pagefile; IFI ускоряет создание и авторост файлов данных и TempDB.",
-          norm: "В sys.dm_os_process_memory: locked_page_allocations_kb > 0; в ERRORLOG: Instant File Initialization enabled"
-        },
-        {
-          id: "sql-agent",
-          title: "Служба SQL Server Agent запущена и переведена в режим автозапуска",
-          severity: "critical",
-          norm: "Startup Type = Automatic, Status = Running"
-        },
-        {
-          id: "sql-trace",
-          title: "Добавлены обязательные флаги трассировки (Trace Flags 3226 и 1222)",
-          severity: "recommended",
-          detail: "3226 отключает спам об успешных бэкапах в ERRORLOG; 1222 записывает подробный граф deadlock в журнал ошибок.",
-          command: "DBCC TRACESTATUS (3226, 1222);",
-          norm: "Global = 1 для обоих флагов в параметрах запуска службы"
-        },
-        {
-          id: "sql-mem-errorlog",
-          title: "Настроены Min/Max Server Memory и ротация ERRORLOG (увеличено количество архивных файлов)",
-          severity: "critical",
-          detail: "Оставляйте ОС минимум 6–8 ГБ; по умолчанию SQL хранит только 6 файлов ERRORLOG — рекомендуется 30–99 файлов.",
-          norm: "Max Server Memory задан явно; NumberOfLogFiles >= 30"
-        },
-        {
-          id: "sql-tempdb",
-          title: "Настроены файлы TempDB (до 8 файлов равного размера по числу логических CPU) на отдельном быстром томе",
-          severity: "critical",
-          detail: "Выравнивает нагрузку на метаданные распределения страниц и исключает latch-конкуренцию.",
-          norm: "Одинаковый initial size и autogrowth у всех файлов данных TempDB"
-        },
-        {
-          id: "sql-dac-parallel",
-          title: "Включён удалённый DAC и настроены CTFP (30–50) + MAXDOP по NUMA-топологии",
-          severity: "recommended",
-          command: "EXEC sp_configure 'remote admin connections', 1; RECONFIGURE;",
-          norm: "remote admin connections = 1; CTFP и MAXDOP выставлены осознанно"
-        },
-        {
-          id: "sql-alerts-mail",
-          title: "Настроены Database Mail и SQL Agent Alerts на ошибки severity 16–25, а также коды 823, 824, 825",
-          severity: "critical",
-          detail: "Ошибки 823/824/825 сигнализируют о повреждении или сбое дисковой подсистемы — оператор должен получать алерт немедленно.",
-          norm: "Тестовое письмо DBMail доставлено, алерты активны"
-        },
-        {
-          id: "sql-maintenance",
-          title: "Развёрнуты задания обслуживания (Ola Hallengren: бэкапы, CHECKDB, индексы/статистика)",
-          severity: "critical",
-          norm: "Джобы созданы, расписание согласовано с ночным окном 1С"
-        }
-      ]}
-    />
-  </TabItem>
+<TabItem label="Сервер 1С:Підприємство">
+<AuditChecklist
+  storageKey="prod-1c"
+  title="Приймання кластера та служб 1С"
+  items={[
+    {
+      id: "1c-prod-only",
+      title: "На робочих серверах запущені тільки продуктивні кластери з продуктивними базами (і без -debug)",
+      severity: "critical",
+      detail: "Вимкніть ключ -debug у службах агента та <debug enable=\"true\"/> у default.vrd; вилучіть dev/test-бази.",
+      command: "rac cluster list && rac infobase summary list --cluster=<CLUSTER_UUID>",
+      norm: "Тільки prod-бази; режим відладки вимкнений"
+    },
+    {
+      id: "1c-rphost-mem",
+      title: "Розраховано ліміти памʼяті, інтервал перезапуску rphost та кількість ІБ/зʼєднань на процес",
+      severity: "critical",
+      detail: "Не створюйте 100+ дрібних rphost: орієнтир ~100–250 зʼєднань або 1–2 ІБ на процес (1 процес на 4–8 ядер CPU при контролі RSS ~15–30 МБ на сеанс + буфер звітів) і безпечний поріг памʼяті.",
+      command: "rac process list --cluster=<CLUSTER_UUID>",
+      norm: "Оптимальний баланс процесів; налаштований автоматичний перезапуск по памʼяті"
+    },
+    {
+      id: "1c-cluster-dir",
+      title: "Каталог кластера (-d) винесено на швидкий том; NTFS-стиснення вимкнено; ЖР нарізається по днях",
+      severity: "critical",
+      detail: "Стиснення NTFS у каталозі srvinfo різко сповільнює запис ЖР та сеансових даних.",
+      norm: "Швидкий том NVMe/SSD; NTFS compression = off; ЖР = по днях"
+    },
+    {
+      id: "1c-swpuser-dbusers",
+      title: "Для кожної prod-ІБ створено окремий логін СУБД (імʼя = імені ІБ), при swpuser.ini налаштовані політики",
+      severity: "recommended",
+      detail: "У Windows для swpuser.ini ragent вимагає «Adjust memory quotas for a process» та «Replace a process level token», а в облікових записів rphost має існувати профіль ОС.",
+      norm: "1 продуктивна ІБ = 1 виділений логін СУБД"
+    },
+    {
+      id: "1c-drivers-fw",
+      title: "Встановлено актуальний драйвер СУБД (MSOLEDBSQL 18/19 з урахуванням TLS) і закрито периметр портів",
+      severity: "critical",
+      detail: "УВАГА: MSOLEDBSQL 19 за замовчуванням вимагає Encrypt=Mandatory — переконайтеся, що у SQL Server є довірений TLS-сертифікат. Порти 1540, 1541, 1560–1591 і 1545 (RAS) відкриті лише між довіреними вузлами.",
+      norm: "Драйвер сумісний з TLS; кластерні порти ізольовані"
+    },
+    {
+      id: "1c-ha-web-tnf",
+      title: "Налаштовано відмовостійкість (Рівень відмовостійкості >= 1 при >=2 вузлах), ТНФ та ротацію логів веб-сервера",
+      severity: "recommended",
+      detail: "Окремі rphost/ТНФ для фонових завдань та веб-сервісів; на IIS/Apache увімкнено HTTPS та логи доступу/помилок.",
+      command: "rac rule list --cluster=<CLUSTER_UUID> --server=<SERVER_UUID>",
+      norm: "ТНФ розділені; веб-публікації по HTTPS з ротацією логів"
+    },
+    {
+      id: "1c-tj-backup",
+      title: "Увімкнено черговий ТЖ, регламентний перерахунок підсумків і проведено тестовий restore ІБ",
+      severity: "critical",
+      detail: "Фактичний час відновлення (RTO) має бути заміряний та зафіксований у паспорті.",
+      norm: "Тестовий restore виконано, RTO зафіксовано"
+    }
+  ]}
+/>
+</TabItem>
 
-  <TabItem label="Мониторинг">
-    <AuditChecklist
-      storageKey="prod-monitoring"
-      title="Приёмка контура мониторинга"
-      items={[
-        {
-          id: "mon-agent",
-          title: "Подключён агент мониторинга (Zabbix / Prometheus exporter) с шаблоном для ОС, 1С и СУБД",
-          severity: "critical",
-          norm: "Метрики собираются непрерывно, триггеры алертов проверены"
-        },
-        {
-          id: "mon-whoisactive",
-          title: "Установлена процедура sp_WhoIsActive (и/или First Responder Kit) в служебной DBA-базе",
-          severity: "recommended",
-          detail: "Даёт моментальный срез текущих активных запросов, блокировок, tempdb и memory grants.",
-          norm: "Доступна в master или DBAtools"
-        },
-        {
-          id: "mon-jobs-audit",
-          title: "Настроен мониторинг сбоев и изменений заданий SQL Server Agent / cron / systemd",
-          severity: "recommended",
-          norm: "При падении или изменении расписания регламентов приходит оповещение"
-        }
-      ]}
-    />
-  </TabItem>
+<TabItem label="MS SQL Server">
+<AuditChecklist
+  storageKey="prod-mssql"
+  title="Приймання екземпляра MS SQL Server"
+  items={[
+    {
+      id: "sql-lpim-ifi",
+      title: "Обліковому запису SQL Server видано права LPIM та IFI (Instant File Initialization)",
+      severity: "critical",
+      command: "SELECT locked_page_allocations_kb FROM sys.dm_os_process_memory;\nEXEC xp_readerrorlog 0, 1, N'Instant File Initialization';",
+      norm: "locked_page_allocations_kb > 0; у ERRORLOG: Instant File Initialization enabled"
+    },
+    {
+      id: "sql-agent-trace",
+      title: "Служба SQL Server Agent запущена автоматично; додані прапори трасування 3226 і 1222",
+      severity: "critical",
+      detail: "Додавайте -T3226 та -T1222 окремими рядками у Startup Parameters (Configuration Manager).",
+      command: "DBCC TRACESTATUS (3226, 1222);",
+      norm: "Agent = Automatic + Running; Global = 1 для TF 3226 та 1222"
+    },
+    {
+      id: "sql-mem-errorlog",
+      title: "Налаштовані Min/Max Server Memory, кількість файлів ERRORLOG (>= 30) та вимкнено Auto Shrink",
+      severity: "critical",
+      detail: "Залишайте ОС мінімум 6–8 ГБ; налаштуйте ротацію ERRORLOG через sp_cycle_errorlog.",
+      command: "SELECT name, value_in_use FROM sys.configurations WHERE name IN (N'min server memory (MB)', N'max server memory (MB)');",
+      norm: "Max Server Memory задано явно; NumberOfLogFiles >= 30; Auto Shrink = 0"
+    },
+    {
+      id: "sql-tempdb",
+      title: "Налаштовано файли даних TempDB (до 8 файлів однакового розміру) на швидкому томі",
+      severity: "critical",
+      command: "SELECT name, size * 8 / 1024 AS size_mb, is_percent_growth FROM tempdb.sys.database_files;",
+      norm: "Однаковий size і фіксований autogrowth у МБ; без відсоткового росту"
+    },
+    {
+      id: "sql-dac-parallel-adhoc",
+      title: "Увімкнено DAC, optimize for ad hoc workloads = 1, Query Store (ON) та CTFP (30–50) + MAXDOP за NUMA",
+      severity: "recommended",
+      command: "SELECT name, value_in_use FROM sys.configurations WHERE name IN (N'remote admin connections', N'optimize for ad hoc workloads', N'cost threshold for parallelism', N'max degree of parallelism');",
+      norm: "DAC = 1; adhoc = 1; Query Store активований для робочих БД; CTFP і MAXDOP виставлені свідомо"
+    },
+    {
+      id: "sql-alerts-mail",
+      title: "Налаштовано Database Mail та SQL Agent Alerts на severity 16–25, а також помилки 823, 824, 825",
+      severity: "critical",
+      detail: "Коди 823/824/825 сигналізують про апаратний або дисковий збій — алерт має надходити миттєво.",
+      norm: "Тестовий лист DBMail доставлено, алерти активні"
+    },
+    {
+      id: "sql-maintenance-ha",
+      title: "Розгорнуто регламенти (Ola Hallengren: бекапи, CHECKDB, індекси/статистика) та перевірено AG/PITR",
+      severity: "critical",
+      detail: "Для Always On AG перевірте WSFC Witness, MultiSubnetFailover та синхронізацію логінів/джобів між репліками.",
+      norm: "Завдання працюють за розкладом; тестове PITR-відновлення підтвердило RTO"
+    }
+  ]}
+/>
+</TabItem>
+
+<TabItem label="PostgreSQL">
+<AuditChecklist
+  storageKey="prod-pg"
+  title="Приймання кластера PostgreSQL під 1С"
+  items={[
+    {
+      id: "prod-pg-ext",
+      title: "Встановлено pg_stat_statements (preload + CREATE EXTENSION) та увімкнено track_io_timing = on",
+      severity: "critical",
+      command: "SHOW shared_preload_libraries;\nSHOW track_io_timing;",
+      norm: "pg_stat_statements + track_io_timing активні; версія 13–17+ чи Postgres Pro"
+    },
+    {
+      id: "prod-pg-1c-params",
+      title: "Задано обовʼязкові 1С-параметри: max_locks_per_transaction >= 256, jit = off, адекватні work_mem / temp_buffers",
+      severity: "critical",
+      detail: "Також обмежте temp_file_limit, lock_timeout, idle_in_transaction_session_timeout і перевірте модулі online_analyze/plantuner (для Postgres Pro).",
+      command: "SHOW max_locks_per_transaction;\nSHOW jit;\nSHOW shared_buffers;\nSHOW work_mem;",
+      norm: "max_locks_per_transaction >= 256; jit = off; work_mem збалансовано з max_connections"
+    },
+    {
+      id: "prod-pg-autovacuum",
+      title: "Налаштовано агресивний autovacuum під 1С (scale_factor 0.01/0.005, cost_limit >= 1000 на NVMe)",
+      severity: "critical",
+      command: "SHOW autovacuum;\nSHOW autovacuum_vacuum_cost_limit;\nSHOW autovacuum_vacuum_scale_factor;",
+      norm: "autovacuum = on; жодного cost_limit = 1"
+    },
+    {
+      id: "prod-pg-ha-pool",
+      title: "При наявності PgBouncer увімкнено режим session pooling; при реплікації задано max_slot_wal_keep_size",
+      severity: "critical",
+      detail: "transaction pooling у PgBouncer ламає тимчасові таблиці tt% та prepared statements 1С; забутий неактивний replication slot переповнює pg_wal.",
+      command: "SHOW max_slot_wal_keep_size;",
+      norm: "PgBouncer = session; max_slot_wal_keep_size < вільного місця pg_wal; Patroni switchover протестовано"
+    },
+    {
+      id: "prod-pg-backup",
+      title: "Налаштовано і перевірено інкрементальні бекапи та PITR через pgBackRest / pg_probackup",
+      severity: "critical",
+      command: "SHOW archive_mode;\nSELECT archived_count, failed_count FROM pg_stat_archiver;",
+      norm: "archive_mode = on; failed_count = 0; тестовий PITR-restore підтвердив RPO/RTO"
+    }
+  ]}
+/>
+</TabItem>
+
+<TabItem label="Моніторинг та SRE">
+<AuditChecklist
+  storageKey="prod-monitoring"
+  title="Приймання контура моніторингу та SRE"
+  items={[
+    {
+      id: "mon-agent",
+      title: "Підключено агента моніторингу (Zabbix / Prometheus) по ОС, 1С (rac), MS SQL / PostgreSQL",
+      severity: "critical",
+      detail: "Контроль дискової latency окремо по кожному тому (*), а не _Total; Context Switches нормовані на vCPU.",
+      norm: "Метрики збираються безперервно, алерти перевірено"
+    },
+    {
+      id: "mon-tools",
+      title: "Встановлено sp_WhoIsActive + First Responder Kit (MS SQL) / pgBadger (PG)",
+      severity: "recommended",
+      norm: "Доступні в master/DBAtools або на хості супроводу"
+    },
+    {
+      id: "mon-backup-ha-alerts",
+      title: "Налаштовано алерти на вік бекапів (RPO), збої Agent/pg_probackup, XID age, replication lag та неактивні слоти",
+      severity: "critical",
+      norm: "При пропуску/падінні бекапа або падінні слота надходить негайний алерт"
+    },
+    {
+      id: "mon-slo",
+      title: "Зафіксовано ключові операції (APDEX), RPO/RTO та Business Hours SLO з вікнами регламентів",
+      severity: "recommended",
+      norm: "Список 5–15 КО погоджено з бізнесом; ТЖ та APDEX збираються"
+    }
+  ]}
+/>
+</TabItem>
 </Tabs>
 
-## Первоисточники методик
+## Першоджерела методик
 
 - [ИТС — Настройка ОС и серверов 1С для высоконагруженных систем](https://its.1c.ru/db/metod8dev/content/5899/hdoc)
-- [ИТС — Параметры кластера серверов 1С и перезапуск рабочих процессов](https://its.1c.ru/db/metod8dev/content/5815/hdoc)
+- [ИТС — Параметры кластера серверов 1С (5815)](https://its.1c.ru/db/metod8dev/content/5815/hdoc)
 - [Red9 — SQL Server Installation Checklist](https://red9.com/blog/sql-server-installation-checklist/)
-- [SQLServerCentral — SQL Server Installation Checklist](https://www.sqlservercentral.com/blogs/sql-server-installation-checklist)
 - [Brent Ozar — Configure SQL Server Alerts (16–25, 823/824/825)](https://www.brentozar.com/blitz/configure-sql-server-alerts/)

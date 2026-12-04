@@ -14,7 +14,7 @@ interface Props {
 	items: ChecklistItem[];
 }
 
-const { storageKey, title = 'Чек-лист проверки', items } = Astro.props;
+const { storageKey, title = 'Чекліст перевірки', items } = Astro.props;
 ---
 
 <div class="audit-checklist not-content" data-audit-checklist data-storage-key={storageKey}>
@@ -22,7 +22,7 @@ const { storageKey, title = 'Чек-лист проверки', items } = Astro.
 		<div class="audit-checklist__meta">
 			<div class="audit-checklist__title-row">
 				<span class="audit-checklist__title">{title}</span>
-				<span class="audit-checklist__count" data-progress-text>0 / {items.length}</span>
+				<span class="audit-checklist__count" data-progress-text>Перевірено: 0 / {items.length}</span>
 			</div>
 			<div class="audit-checklist__bar" aria-hidden="true">
 				<div class="audit-checklist__bar-fill" data-progress-bar></div>
@@ -30,10 +30,10 @@ const { storageKey, title = 'Чек-лист проверки', items } = Astro.
 		</div>
 		<div class="audit-checklist__actions">
 			<button type="button" class="audit-checklist__btn audit-checklist__btn--primary" data-action="copy">
-				Скопировать отчёт
+				Копіювати розділ (MD)
 			</button>
 			<button type="button" class="audit-checklist__btn" data-action="reset">
-				Сбросить
+				Скинути
 			</button>
 		</div>
 	</div>
@@ -41,30 +41,68 @@ const { storageKey, title = 'Чек-лист проверки', items } = Astro.
 	<ul class="audit-checklist__list">
 		{
 			items.map((item) => (
-				<li class="audit-checklist__item" data-item-id={item.id} data-checked="false">
-					<label class="audit-checklist__label">
-						<input
-							type="checkbox"
-							class="audit-checklist__checkbox"
-							data-checkbox={item.id}
-							data-title={item.title}
-							data-norm={item.norm ?? ''}
-						/>
-						<div class="audit-checklist__body">
-							<div class="audit-checklist__row-top">
-								<span class="audit-checklist__item-title">{item.title}</span>
-								{item.severity === 'critical' && (
-									<span class="audit-checklist__badge audit-checklist__badge--critical">Критично</span>
-								)}
-								{item.severity === 'recommended' && (
-									<span class="audit-checklist__badge audit-checklist__badge--recommended">Важно</span>
-								)}
-							</div>
-							{item.detail && <div class="audit-checklist__detail">{item.detail}</div>}
-							{item.command && <pre class="audit-checklist__cmd"><code>{item.command}</code></pre>}
-							{item.norm && <div class="audit-checklist__norm">Норма: {item.norm}</div>}
+				<li
+					class="audit-checklist__item"
+					data-item-id={item.id}
+					data-status="pending"
+					data-title={item.title}
+					data-norm={item.norm ?? ''}
+					data-severity={item.severity ?? 'recommended'}
+				>
+					<div class="audit-checklist__row-head">
+						<div class="audit-checklist__title-block">
+							<span class="audit-checklist__item-title">{item.title}</span>
+							{item.severity === 'critical' && (
+								<span class="audit-checklist__badge audit-checklist__badge--critical">Критично</span>
+							)}
+							{item.severity === 'recommended' && (
+								<span class="audit-checklist__badge audit-checklist__badge--recommended">Важливо</span>
+							)}
 						</div>
-					</label>
+						<div class="audit-checklist__status-group" role="group" aria-label={`Статус: ${item.title}`}>
+							<button
+								type="button"
+								class="audit-checklist__status-btn"
+								data-set-status="ok"
+								aria-pressed="false"
+							>
+								OK
+							</button>
+							<button
+								type="button"
+								class="audit-checklist__status-btn"
+								data-set-status="fail"
+								aria-pressed="false"
+							>
+								Проблема
+							</button>
+							<button
+								type="button"
+								class="audit-checklist__status-btn"
+								data-set-status="na"
+								aria-pressed="false"
+							>
+								N/A
+							</button>
+						</div>
+					</div>
+					{item.detail && <div class="audit-checklist__detail">{item.detail}</div>}
+					{item.command && (
+						<div class="audit-checklist__cmd-wrap">
+							<pre class="audit-checklist__cmd"><code>{item.command}</code></pre>
+							<button type="button" class="audit-checklist__cmd-copy" data-copy-cmd>
+								Копіювати
+							</button>
+						</div>
+					)}
+					{item.norm && <div class="audit-checklist__norm">Норма: {item.norm}</div>}
+					<input
+						type="text"
+						class="audit-checklist__note"
+						data-note-input
+						placeholder="Факт / нотатка аудитора (опційно)..."
+						aria-label={`Факт / нотатка для пункту: ${item.title}`}
+					/>
 				</li>
 			))
 		}
@@ -72,6 +110,34 @@ const { storageKey, title = 'Чек-лист проверки', items } = Astro.
 </div>
 
 <script>
+	type ItemStatus = 'pending' | 'ok' | 'fail' | 'na';
+
+	interface StoredItemState {
+		status: ItemStatus;
+		note?: string;
+	}
+
+	function formatChecklistLine(row: HTMLElement): string {
+		const status = (row.dataset.status as ItemStatus | undefined) ?? 'pending';
+		const title = row.dataset.title ?? '';
+		const severity = row.dataset.severity === 'critical' ? 'Критично' : 'Важливо';
+		const norm = row.dataset.norm ? ` *(Норма: ${row.dataset.norm})*` : '';
+		const noteInput = row.querySelector<HTMLInputElement>('[data-note-input]');
+		const note = noteInput?.value.trim() ? ` — **Факт:** ${noteInput.value.trim()}` : '';
+
+		const mark = status === 'ok' ? 'x' : status === 'na' ? '-' : ' ';
+		const statusLabel =
+			status === 'ok'
+				? 'OK'
+				: status === 'fail'
+					? 'ПРОБЛЕМА'
+					: status === 'na'
+						? 'N/A'
+						: 'Не перевірено';
+
+		return `- [${mark}] **[${statusLabel} | ${severity}]** ${title}${norm}${note}`;
+	}
+
 	function initAuditChecklists() {
 		const containers = document.querySelectorAll<HTMLElement>('[data-audit-checklist]');
 		containers.forEach((container) => {
@@ -79,43 +145,59 @@ const { storageKey, title = 'Чек-лист проверки', items } = Astro.
 			container.dataset.initialized = 'true';
 
 			const storageKey = `audit-checklist:${container.dataset.storageKey ?? 'default'}`;
-			const checkboxes = Array.from(
-				container.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-checkbox]'),
-			);
+			const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-item-id]'));
 			const progressText = container.querySelector<HTMLElement>('[data-progress-text]');
 			const progressBar = container.querySelector<HTMLElement>('[data-progress-bar]');
 			const copyBtn = container.querySelector<HTMLButtonElement>('[data-action="copy"]');
 			const resetBtn = container.querySelector<HTMLButtonElement>('[data-action="reset"]');
-			const titleText = container.querySelector<HTMLElement>('.audit-checklist__title')?.textContent?.trim() ?? 'Чек-лист';
+			const titleText =
+				container.querySelector<HTMLElement>('.audit-checklist__title')?.textContent?.trim() ?? 'Чекліст';
 
-			let savedState: Record<string, boolean> = {};
+			let savedState: Record<string, StoredItemState | boolean> = {};
 			try {
 				const raw = localStorage.getItem(storageKey);
-				if (raw) savedState = JSON.parse(raw) as Record<string, boolean>;
+				if (raw) savedState = JSON.parse(raw) as Record<string, StoredItemState | boolean>;
 			} catch {
 				savedState = {};
 			}
 
 			const syncUI = () => {
-				let checkedCount = 0;
-				checkboxes.forEach((cb) => {
-					const row = cb.closest<HTMLElement>('[data-item-id]');
-					if (cb.checked) checkedCount += 1;
-					if (row) row.dataset.checked = cb.checked ? 'true' : 'false';
+				let reviewedCount = 0;
+				let failCount = 0;
+
+				rows.forEach((row) => {
+					const status = (row.dataset.status as ItemStatus | undefined) ?? 'pending';
+					if (status !== 'pending') reviewedCount += 1;
+					if (status === 'fail') failCount += 1;
+
+					row.querySelectorAll<HTMLButtonElement>('[data-set-status]').forEach((btn) => {
+						btn.setAttribute('aria-pressed', btn.dataset.setStatus === status ? 'true' : 'false');
+					});
 				});
-				const total = checkboxes.length;
-				if (progressText) progressText.textContent = `${checkedCount} / ${total}`;
+
+				const total = rows.length;
+				if (progressText) {
+					progressText.textContent =
+						failCount > 0
+							? `Перевірено: ${reviewedCount} / ${total} (проблем: ${failCount})`
+							: `Перевірено: ${reviewedCount} / ${total}`;
+				}
 				if (progressBar) {
-					const pct = total > 0 ? Math.round((checkedCount / total) * 100) : 0;
+					const pct = total > 0 ? Math.round((reviewedCount / total) * 100) : 0;
 					progressBar.style.width = `${pct}%`;
 				}
+				document.dispatchEvent(new CustomEvent('audit-checklist:change'));
 			};
 
 			const persist = () => {
-				const nextState: Record<string, boolean> = {};
-				checkboxes.forEach((cb) => {
-					const id = cb.dataset.checkbox;
-					if (id && cb.checked) nextState[id] = true;
+				const nextState: Record<string, StoredItemState> = {};
+				rows.forEach((row) => {
+					const id = row.dataset.itemId;
+					const status = (row.dataset.status as ItemStatus | undefined) ?? 'pending';
+					const note = row.querySelector<HTMLInputElement>('[data-note-input]')?.value.trim() ?? '';
+					if (id && (status !== 'pending' || note)) {
+						nextState[id] = note ? { status, note } : { status };
+					}
 				});
 				try {
 					localStorage.setItem(storageKey, JSON.stringify(nextState));
@@ -124,18 +206,52 @@ const { storageKey, title = 'Чек-лист проверки', items } = Astro.
 				}
 			};
 
-			checkboxes.forEach((cb) => {
-				const id = cb.dataset.checkbox;
-				if (id && savedState[id]) cb.checked = true;
-				cb.addEventListener('change', () => {
+			rows.forEach((row) => {
+				const id = row.dataset.itemId;
+				const noteInput = row.querySelector<HTMLInputElement>('[data-note-input]');
+				const rawSaved = id ? savedState[id] : undefined;
+
+				if (rawSaved === true) {
+					row.dataset.status = 'ok';
+				} else if (rawSaved && typeof rawSaved === 'object') {
+					row.dataset.status = rawSaved.status ?? 'pending';
+					if (noteInput && rawSaved.note) noteInput.value = rawSaved.note;
+				}
+
+				row.querySelectorAll<HTMLButtonElement>('[data-set-status]').forEach((btn) => {
+					btn.addEventListener('click', () => {
+						const targetStatus = (btn.dataset.setStatus as ItemStatus | undefined) ?? 'ok';
+						row.dataset.status = row.dataset.status === targetStatus ? 'pending' : targetStatus;
+						persist();
+						syncUI();
+					});
+				});
+
+				noteInput?.addEventListener('input', () => {
 					persist();
-					syncUI();
+					document.dispatchEvent(new CustomEvent('audit-checklist:change'));
+				});
+
+				const cmdCopyBtn = row.querySelector<HTMLButtonElement>('[data-copy-cmd]');
+				const cmdText = row.querySelector<HTMLElement>('.audit-checklist__cmd code')?.textContent ?? '';
+				cmdCopyBtn?.addEventListener('click', async () => {
+					try {
+						await navigator.clipboard.writeText(cmdText);
+						cmdCopyBtn.textContent = 'Готово!';
+						setTimeout(() => {
+							cmdCopyBtn.textContent = 'Копіювати';
+						}, 1400);
+					} catch {
+						cmdCopyBtn.textContent = 'Помилка';
+					}
 				});
 			});
 
 			resetBtn?.addEventListener('click', () => {
-				checkboxes.forEach((cb) => {
-					cb.checked = false;
+				rows.forEach((row) => {
+					row.dataset.status = 'pending';
+					const noteInput = row.querySelector<HTMLInputElement>('[data-note-input]');
+					if (noteInput) noteInput.value = '';
 				});
 				try {
 					localStorage.removeItem(storageKey);
@@ -147,21 +263,16 @@ const { storageKey, title = 'Чек-лист проверки', items } = Astro.
 
 			copyBtn?.addEventListener('click', async () => {
 				const lines = [`## ${titleText}`, ''];
-				checkboxes.forEach((cb) => {
-					const mark = cb.checked ? 'x' : ' ';
-					const title = cb.dataset.title ?? '';
-					const norm = cb.dataset.norm ? ` *(Норма: ${cb.dataset.norm})*` : '';
-					lines.push(`- [${mark}] ${title}${norm}`);
-				});
+				rows.forEach((row) => lines.push(formatChecklistLine(row)));
 				try {
 					await navigator.clipboard.writeText(lines.join('\n'));
 					const prev = copyBtn.textContent;
-					copyBtn.textContent = 'Скопировано!';
+					copyBtn.textContent = 'Скопійовано!';
 					setTimeout(() => {
 						copyBtn.textContent = prev;
 					}, 1800);
 				} catch {
-					copyBtn.textContent = 'Ошибка буфера';
+					copyBtn.textContent = 'Помилка буфера';
 				}
 			});
 

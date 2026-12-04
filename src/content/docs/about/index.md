@@ -1,18 +1,18 @@
 ---
 title: "Про сайт"
-description: "О проекте Audit Checklist — открытом справочнике по аудиту и настройке 1С, MS SQL, PostgreSQL, Windows и Linux"
+description: "Про проєкт Audit Checklist — відкритий польовий довідник для аудиту, SRE та налаштування 1С, MS SQL, PostgreSQL, Windows і Linux"
 ---
 
-**Audit Checklist** — открытый полевой справочник, интерактивные чеклисты и runbook-и для быстрой проверки и настройки production-окружения **1С:Предприятия**, **MS SQL Server**, **PostgreSQL**, **Windows Server** и **Linux**.
+**Audit Checklist** — відкритий польовий довідник, інтерактивні чеклісти й runbook-и для швидкої перевірки та супроводу production-інфраструктури **1С:Підприємство**, **MS SQL Server**, **PostgreSQL**, **Windows Server** і **Linux**.
 
-## Принципы проекта
+## Принципи проєкту
 
-- **Без корпоративных тайн**: все примеры обезличены и подходят для любого production-контура.
-- **Копируй и проверяй**: все команды и SQL-запросы протестированы под актуальные версии ОС, 1С 8.3 и СУБД.
-- **Фокус на инцидентах и аудите**: от 30-минутного экспресс-чеклиста до пошаговых алгоритмов triage.
+- **Без корпоративних секретів**: усі приклади знеособлені та придатні для будь-якого production-контуру.
+- **Копіюй безпечно**: команди й SQL-скрипти адаптовані під актуальні версії ОС, 1С 8.3 та СУБД, з явними попередженнями для потенційно небезпечних операцій.
+- **Фокус на інцидентах, аудиті та SRE**: від 30-хвилинного експрес-аудиту з експортом звіту українською мовою до покрокових runbook-ів triage та PITR-відновлення.
 
-## Полезные ссылки
+## Корисні посилання
 
-- Исходный код и история изменений: [GitHub — maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
-- Сообщить об ошибке или предложить правку: [GitHub Issues](https://github.com/maximsamokhval/audit-checklist/issues)
-- Обратная связь: [Telegram](https://t.me/maksym_samokhval)
+- Вихідний код та історія змін: [GitHub — maximsamokhval/audit-checklist](https://github.com/maximsamokhval/audit-checklist)
+- Повідомити про помилку або запропонувати правку: [GitHub Issues](https://github.com/maximsamokhval/audit-checklist/issues)
+- Зворотний звʼязок: [Telegram](https://t.me/maksym_samokhval)

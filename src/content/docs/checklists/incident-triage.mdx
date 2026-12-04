@@ -1,55 +1,66 @@
 ---
-title: "Аварийный triage (Runbooks)"
-description: "Пошаговые алгоритмы первых минут при инцидентах в продакшене: OOM Error 701, раздувание кеша планов, блокировки и деградация CPU/I/O"
+title: "Аварійний triage (Runbooks)"
+description: "Покрокові алгоритми перших хвилин при інцидентах у продакшені: OOM Error 701, блокування, 100% CPU/зависання rphost, аварії PostgreSQL та переповнення T-Log/TempDB"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Набор проверенных действий для первых 2–5 минут инцидента, когда промедление или неверный рестарт увеличивают простой.
+Набір перевірених дій для перших 2–5 хвилин інциденту, коли зволікання або сліпий рестарт збільшують час простою й руйнують діагностичні сліди.
+
+## Швидка навігація за симптомами
+
+| Симптом у продакшені | Куди переходити |
+| --- | --- |
+| **`Error 701` / не вистачає памʼяті в MS SQL** (`CACHESTORE_SQLCP`) | [Сценарій 1](#сценарій-1-внутрішній-oom-в-ms-sql-server-error-701--зростання-cachestore_sqlcp) |
+| **Запити 1С «висять» або йдуть таймаути блокувань** | [Сценарій 2](#сценарій-2-довгий-запит-або-блокування-у-звʼязці-1с--субд) |
+| **Підозра на зовнішній тиск RAM vs внутрішній OOM (MS SQL)** | [Сценарій 3](#сценарій-3-реконструкція-причин-oom-через-ring_buffer_resource_monitor-ms-sql) |
+| **`100% CPU`, витік RAM або зависання `rphost` (1С)** | [Сценарій 4](#сценарій-4-100-cpu-витік-ram-або-зависання-rphost-1с) |
+| **Падіння або lock-шторм у PostgreSQL (`max_connections`, `idle in transaction`, XID, OOM)** | [Сценарій 5](#сценарій-5-аварійні-ситуації-в-postgresql--linux) |
+| **Переповнився `T-Log` (`Error 9002`) або `TempDB` (MS SQL)** | [Сценарій 6](#сценарій-6-переповнення-t-log-error-9002-або-tempdb-у-ms-sql-server) |
 
 ---
 
-## Сценарий 1. Внутренний OOM в MS SQL Server (`Error 701` / рост `CACHESTORE_SQLCP`)
+## Сценарій 1. Внутрішній OOM в MS SQL Server (`Error 701` / зростання `CACHESTORE_SQLCP`)
 
-<Aside type="caution" title="Важные ограничения SQL Server Standard / Engine">
-- `DBCC FREESYSTEMCACHE('SQL Plans')` **не освобождает** страницы, которые прямо сейчас используются активным запросом (`InUsePages`).
-- Опция `optimize for ad hoc workloads = 1` защищает только от массы мелких `Adhoc`-планов, но **не спасёт** от одного гигантского `Prepared`-запроса.
-- На `Standard Edition` отсутствует `Resource Governor` — активное сдерживание выполняется через точечный `KILL <spid>` (и временное отключение диагностического логина при необходимости).
+<Aside type="caution" title="Важливі обмеження SQL Server">
+- `DBCC FREESYSTEMCACHE('SQL Plans')` **не звільняє** сторінки, які прямо зараз використовуються активним запитом (`InUsePages`).
+- Опція `optimize for ad hoc workloads = 1` рятує від маси дрібних `Adhoc`-планів, але **не врятує** від одного гігантського `Prepared`-запиту.
+- **Обережно з `KILL` та очищенням кеша**: перед `KILL <spid>` перевірте, чи немає великої відкритої write-транзакції (довгий rollback — контролюйте прогрес через `KILL <spid> WITH STATUSONLY;`); після масового очищення кеша можливий сплеск CPU на перекомпіляцію.
 </Aside>
 
-### Алгоритм «Первые 120 секунд»
+### Алгоритм «Перші 120 секунд»
 
-Если SSMS зависает из-за нехватки памяти — подключайтесь через Dedicated Administrator Connection (`sqlcmd -S ADMIN:ИмяСервера -E`).
+Якщо SSMS зависає через брак памʼяті — підключайтеся через Dedicated Administrator Connection (`sqlcmd -S ADMIN:ІмʼяСервера -E`).
 
 <Steps>
-1. **0–30 с — Оценить память ОС, SQLOS и `InUsePages`**
+1. **0–30 с — Оцінити памʼять ОС, SQLOS та `InUsePages`**
 
-   Проверить топ клерков (`sys.dm_os_memory_clerks`) и долю `pages_in_use_kb` в `CACHESTORE_SQLCP`. Если `Free Memory (KB)` в SQLOS уже десятки ГБ, а `CACHESTORE_SQLCP` упал — пик прошёл сам (**No-Restart Gate: перезапускать службу нельзя**).
+   Перевірити топ клерків (`sys.dm_os_memory_clerks`) і частку `pages_in_use_kb` у `CACHESTORE_SQLCP`. Якщо `Free Memory (KB)` в SQLOS вже десятки ГБ, а `CACHESTORE_SQLCP` впав — пік минув сам (**No-Restart Gate: перезапускати службу не потрібно**).
 
-2. **30–60 с — Найти активного виновника**
+2. **30–60 с — Знайти активного винуватця**
 
-   Проверить `sys.dm_exec_requests` + `sys.dm_exec_sessions` (обращая внимание на не-1С сессии: диагностические агенты, тяжёлые ад-хок отчёты, `SQLIaaSExtensionQuery` и т.п.).
+   Перевірити `sys.dm_exec_requests` + `sys.dm_exec_sessions` (включаючи не-1С сесії: діагностичні агенти, важкі ad-hoc звіти, `SQLIaaSExtensionQuery`).
 
-3. **60–90 с — Точечное сдерживание (без рестарта)**
+3. **60–90 с — Точкове стримування (без рестарту)**
 
-   - Если `in_use_mb` высокий и найдена активная тяжёлая сессия → выполнить `KILL <spid>;`.
-   - Если `in_use_mb ≈ 0` и в кеше сотни тысяч мелких `Adhoc`-планов → выполнить `DBCC FREESYSTEMCACHE('SQL Plans');` и проверить `optimize for ad hoc workloads = 1`.
-   - Если гигантский план остался в кеше после завершения запроса → очистить точечно: `DBCC FREEPROCCACHE(<plan_handle>);`.
+   - Якщо `in_use_mb` високий і знайдена активна важка сесія → оцінити транзакцію і виконати `KILL <spid>;`.
+   - Якщо `in_use_mb ≈ 0`, а в кеші сотні тисяч дрібних `Adhoc`-планів → виконати `DBCC FREESYSTEMCACHE('SQL Plans');` та перевірити `optimize for ad hoc workloads = 1`.
+   - Якщо гігантський план залишився в кеші після завершення запиту → очистити точково: `DBCC FREEPROCCACHE(<plan_handle>);`.
 
-4. **90–120 с — Подтвердить стабилизацию**
+4. **90–120 с — Підтвердити стабілізацію**
 
-   Убедиться, что `Database Cache Memory (KB)` растёт обратно, `Memory Grants Pending = 0`, а `RING_BUFFER_RESOURCE_MONITOR` вышел в `RESOURCE_MEM_STEADY`.
+   Переконатися, що `Database Cache Memory (KB)` росте назад, `Memory Grants Pending = 0`, а `RING_BUFFER_RESOURCE_MONITOR` перейшов у `RESOURCE_MEM_STEADY`.
 </Steps>
 
-### One-Shot Triage Script (запуск одним нажатием F5)
+### One-Shot Triage Script (запуск одним натисканням F5)
 
-Безопасный read-only скрипт (`READ UNCOMMITTED`), защищённый от конфликтов collation и учитывающий переполнение 32-битного `INT` (`size_in_bytes = 2 147 483 647` ≈ 2 ГБ в `sys.dm_exec_cached_plans`, когда реальный размер плана в `sys.dm_os_memory_cache_entries` может достигать десятков ГБ):
+Безпечний read-only скрипт (`READ UNCOMMITTED`), що враховує переповнення 32-бітного `INT` (`size_in_bytes = 2 147 483 647` ≈ 2 ГБ у `sys.dm_exec_cached_plans`, коли реальний розмір у `sys.dm_os_memory_cache_entries` сягає десятків ГБ), а також показує **`sleeping`-сесії з відкритими транзакціями** (`open_transaction_count > 0` — класичні блокувальники 1С при відкритих модальних вікнах):
 
 ```sql
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 SET NOCOUNT ON;
 
-/* БЛОК 1: Здоровье памяти, LPIM, Free Memory внутри SQLOS и аптайм */
+/* БЛОК 1: Здоровʼя памʼяті, LPIM, Free Memory всередині SQLOS і аптайм */
 SELECT
     si.sqlserver_start_time,
     pm.physical_memory_in_use_kb / 1024 AS sql_phys_mb,
@@ -69,7 +80,7 @@ FROM sys.dm_os_sys_info AS si
 CROSS JOIN sys.dm_os_process_memory AS pm
 CROSS JOIN sys.dm_os_sys_memory AS sm;
 
-/* БЛОК 2: Состояние CACHESTORE_SQLCP (InUse vs Unused) */
+/* БЛОК 2: Стан CACHESTORE_SQLCP (InUse vs Unused) */
 SELECT
     [type],
     pages_kb / 1024 AS total_mb,
@@ -79,7 +90,7 @@ SELECT
 FROM sys.dm_os_memory_cache_counters
 WHERE [type] = N'CACHESTORE_SQLCP';
 
-/* БЛОК 3: Топ-5 клерков памяти */
+/* БЛОК 3: Топ-5 клерків памʼяті */
 SELECT TOP (5)
     [type] AS memory_clerk,
     SUM(pages_kb) / 1024 AS mb
@@ -87,28 +98,31 @@ FROM sys.dm_os_memory_clerks
 GROUP BY [type]
 ORDER BY mb DESC;
 
-/* БЛОК 4: Все активные тяжёлые сессии (уберите фильтр NOT LIKE при поиске запросов 1С) */
-SELECT
-    r.session_id,
+/* БЛОК 4: Активні важкі сесії + сплячі сесії з незакритими транзакціями */
+SELECT TOP (30)
+    s.session_id,
     s.login_name,
     s.host_name,
     s.program_name,
-    DB_NAME(r.database_id) AS db_name,
-    r.status,
+    COALESCE(DB_NAME(r.database_id), DB_NAME(s.database_id)) AS db_name,
+    COALESCE(r.status, s.status) AS status,
+    s.open_transaction_count,
     r.wait_type,
     r.blocking_session_id,
-    r.total_elapsed_time / 1000 AS elapsed_sec,
-    r.granted_query_memory * 8 / 1024 AS grant_mb,
+    COALESCE(r.total_elapsed_time / 1000, DATEDIFF(SECOND, s.last_request_end_time, GETDATE())) AS age_sec,
+    CAST(COALESCE(r.granted_query_memory, 0) AS BIGINT) * 8 / 1024 AS grant_mb,
     r.plan_handle,
-    LEFT(st.text, 300) AS sql_head
-FROM sys.dm_exec_requests AS r
-JOIN sys.dm_exec_sessions AS s ON s.session_id = r.session_id
+    LEFT(COALESCE(st.text, ib.event_info), 300) AS sql_head
+FROM sys.dm_exec_sessions AS s
+LEFT JOIN sys.dm_exec_requests AS r ON s.session_id = r.session_id
 OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) AS st
-WHERE r.session_id <> @@SPID
+OUTER APPLY sys.dm_exec_input_buffer(s.session_id, NULL) AS ib
+WHERE s.session_id <> @@SPID
   AND s.is_user_process = 1
-ORDER BY r.total_elapsed_time DESC;
+  AND (r.session_id IS NOT NULL OR s.open_transaction_count > 0)
+ORDER BY s.open_transaction_count DESC, age_sec DESC;
 
-/* БЛОК 5: Топ-5 крупнейших планов с реальным размером (обход INT_MAX 2147483647) */
+/* БЛОК 5: Топ-5 найбільших планів з реальним розміром (обхід INT_MAX 2147483647) */
 ;WITH TopPlans AS (
     SELECT TOP (5)
         cp.objtype,
@@ -140,44 +154,42 @@ OUTER APPLY sys.dm_exec_sql_text(tp.plan_handle) AS st
 ORDER BY tp.size_in_bytes DESC, actual_mb DESC;
 ```
 
-### Таблица быстрых решений по результатам скрипта
+### Таблиця швидких рішень за результатами скрипта
 
-| Блок | Наблюдение | Интерпретация | Действие дежурного |
+| Блок | Спостереження | Інтерпретація | Дія чергового |
 | --- | --- | --- | --- |
-| **Блок 1** | `sqlos_free_mb` большой (десятки ГБ), `mem_grants_pending = 0`, `process_physical_memory_low = 0` | Волна OOM уже спала; при LPIM память остаётся зарезервированной в SQLOS | **Не перезапускать** SQL Server и не чистить кеши |
-| **Блок 1** | `system_memory_state_desc` = `Available physical memory is low`, `os_avail_mb < 1024` | Внешнее давление на память со стороны ОС / соседних процессов / гипервизора | Проверить процессы ОС (`rphost`, др. службы), не сбрасывать кеш SQL |
-| **Блок 2** | `total_mb > 10 000` и высокий `in_use_mb` при малом `entries_in_use_count` | 1–3 гигантских активных плана держат память `InUse` | Найти `session_id` в Блоке 4 → `KILL <spid>;` |
-| **Блок 2** | `total_mb > 10 000`, `in_use_mb ≈ 0`, сотни тысяч `entries_count` | Флуд одноразовых `Adhoc`-планов | `DBCC FREESYSTEMCACHE('SQL Plans');` + проверить `optimize for ad hoc workloads = 1` |
-| **Блок 3** | В топе `MEMORYCLERK_SQLQERESERVATIONS` (десятки ГБ) | Огромные memory grants (сортировки / хеши) | Найти запрос с максимальным `grant_mb` в Блоке 4 |
-| **Блок 5** | `is_int_max = 1` (`size_in_bytes = 2147483647`) или `actual_mb > 1024` | План превысил лимит `INT` 2 ГБ | Точечно `DBCC FREEPROCCACHE(<plan_handle>);` |
+| **Блок 2** | `in_use_mb` великий, у Блоці 4 видно активну сесію | Памʼять утримує поточний запит (`InUsePages`) | Знайти `SPID` у Блоці 4 → перевірити транзакцію → точково `KILL <spid>;` |
+| **Блок 2** | `total_mb > 10 000`, `in_use_mb ≈ 0`, сотні тисяч `entries_count` | Флуд одноразових `Adhoc`-планів | `DBCC FREESYSTEMCACHE('SQL Plans');` + перевірити `optimize for ad hoc workloads = 1` |
+| **Блок 3** | У топі `MEMORYCLERK_SQLQERESERVATIONS` (десятки ГБ) | Величезні memory grants (сортування / хеші) | Знайти запит із максимальним `grant_mb` у Блоці 4 |
+| **Блок 5** | `is_int_max = 1` (`size_in_bytes = 2147483647`) або `actual_mb > 1024` | План перевищив ліміт `INT` 2 ГБ | Точково `DBCC FREEPROCCACHE(<plan_handle>);` |
 
 ---
 
-## Сценарий 2. Долгий запрос или блокировка в связке 1С + СУБД
+## Сценарій 2. Довгий запит або блокування у звʼязці 1С + СУБД
 
 <Steps>
-1. **Найти лидера блокировок в СУБД**:
-   - Для MS SQL: `sp_WhoIsActive @find_block_leaders = 1` или просмотр `blocking_session_id` в Блоке 4 выше.
-   - Для PostgreSQL: запрос по `pg_locks` и `pg_stat_activity` в [PostgreSQL: Диагностика](/audit-checklist/databases/postgresql-diagnostics/).
-2. **Сопоставить процесс СУБД с кодом 1С**:
-   - Взять `SPID` (MS SQL) или `pid` (PostgreSQL) и найти его в [технологическом журнале по свойству `dbpid`](/audit-checklist/tech-journal/analysis/).
-   - Если для каждой ИБ создан свой SQL-логин (см. [чек-лист продакшена](/audit-checklist/checklists/production-readiness/)), сразу видно базу-источник.
-3. **При управляемых блокировках 1С (`TTIMEOUT` / `TDEADLOCK`)**:
-   - Включить целевой [шаблон ТЖ для блокировок](/audit-checklist/tech-journal/configs/#расследование-управляемых-блокировок) с `history="4"` и проанализировать свойства `Context`, `Locks`, `WaitConnections` и `DeadlockConnectionIntersections`.
-4. **Оценить масштаб и поймать зависшие транзакции**:
-   - Сверить частоту ошибок блокировок за сутки (пороги `< 10 / 10–50 / > 50` описаны в [анализе ТЖ](/audit-checklist/tech-journal/analysis/#5-пороги-критичности-ошибок-блокировок-экспресс-оценка)).
-   - Проверить длительность транзакций напрямую по ЖР (`Дата, время − Время начала` из колонки `Транзакция`). Если транзакции висят минутами и без отладчика непонятно откуда старт — используйте [ловушку стека через `SDBL`](/audit-checklist/platform-1c/code-and-query-audit/#4-ловушка-стека-в-продакшене-без-отладчика-sdbl--тж).
+1. **Знайти лідера блокувань у СУБД**:
+   - Для MS SQL: `sp_WhoIsActive @find_block_leaders = 1` або `open_transaction_count > 0` / `blocking_session_id` у Блоці 4 вище.
+   - Для PostgreSQL: запит із `pg_blocking_pids(pid)` у [PostgreSQL: Діагностика](/audit-checklist/databases/postgresql-diagnostics/#транзакції-що-очікують-на-блокуваннях-pg_blocking_pids).
+2. **Зіставити процес СУБД із кодом 1С**:
+   - Взяти `SPID` (MS SQL) або `pid` (PostgreSQL) і знайти його у [технологічному журналі за властивістю `dbpid`](/audit-checklist/tech-journal/analysis/#2-як-звʼязати-процес-субд-із-кодом-1с-dbpid).
+   - У кластері 1С додатково звірте `rac session list --cluster=<UUID>` (`blocked-by-dbms`, `duration-current-dbms`).
+3. **При керованих блокуваннях 1С (`TTIMEOUT` / `TDEADLOCK`)**:
+   - Увімкнути цільовий [шаблон ТЖ для блокувань](/audit-checklist/tech-journal/configs/#розслідування-керованих-блокувань) з фільтром по базі (`p:processName`), проаналізувати `Context`, `Locks`, `WaitConnections` та `DeadlockConnectionIntersections`.
+4. **Оцінити масштаб та зловити завислі транзакції**:
+   - Звірити частоту помилок блокувань за добу за порогами (`< 10 / 10–50 / 51–200 / > 200`, див. [Аналіз ТЖ](/audit-checklist/tech-journal/analysis/#5-пороги-критичності-помилок-блокувань-експрес-оцінка)).
+   - Заміряти реальну тривалість транзакцій за ЖР (`Дата, время − Время начала` із колонки `Транзакция`). Якщо транзакції зависають без доступу до відладчика — використайте [`SDBL`-пастку стека](/audit-checklist/platform-1c/code-and-query-audit/#4-пастка-стека-в-продакшені-без-відладчика-sdbl--тж).
 </Steps>
 
 ---
 
-## Сценарий 3. Реконструкция причин OOM через `RING_BUFFER_RESOURCE_MONITOR` (MS SQL)
+## Сценарій 3. Реконструкція причин OOM через `RING_BUFFER_RESOURCE_MONITOR` (MS SQL)
 
-Чтобы отличить внутреннее давление SQL Server (`IndicatorsProcess = 2`) от внешнего дефицита RAM на хосте (`IndicatorsSystem = 2`), используйте:
+Щоб відрізнити внутрішній тиск SQL Server (`IndicatorsProcess = 2`) від зовнішнього дефіциту RAM на хості (`IndicatorsSystem = 2`):
 
 ```sql
 SELECT TOP (15)
-    DATEADD(SECOND, -1 * ((si.ms_ticks - rb.[timestamp]) / 1000), GETDATE()) AS event_time,
+    DATEADD(SECOND, -1 * CAST((si.ms_ticks - rb.[timestamp]) / 1000 AS INT), GETDATE()) AS event_time,
     CAST(rb.record AS XML).value('(/Record/ResourceMonitor/Notification)[1]', 'varchar(50)') AS notification,
     CAST(rb.record AS XML).value('(/Record/ResourceMonitor/IndicatorsProcess)[1]', 'int') AS proc_ind,
     CAST(rb.record AS XML).value('(/Record/ResourceMonitor/IndicatorsSystem)[1]', 'int') AS sys_ind,
@@ -188,3 +200,87 @@ CROSS JOIN sys.dm_os_sys_info AS si
 WHERE rb.ring_buffer_type = N'RING_BUFFER_RESOURCE_MONITOR'
 ORDER BY rb.[timestamp] DESC;
 ```
+
+---
+
+## Сценарій 4. `100% CPU`, витік RAM або зависання `rphost` (1С)
+
+<Steps>
+1. **Локалізувати проблемний процес і сеанс через `rac` та ОС**:
+   - На Windows: знайдіть PID навантаженого/нечутливого `rphost` (Process Explorer / PerfMon з `ProcessNameFormat = 2`). На Linux: `pidstat -dru 1` або `top -Hp <PID>`.
+   - Зніміть список процесів і поточних активних викликів 1С:
+     ```bash
+     rac process list --cluster=<CLUSTER_UUID>
+     rac session list --cluster=<CLUSTER_UUID> | grep -E "session-id|user-name|app-id|duration-current|bytes-all|db-proc-info"
+     ```
+2. **Зафіксувати стек перед перезапуском (`ProcDump` / ТЖ)**:
+   - Перед примусовим завершенням завислого `rphost` (якщо є запас вільного диска ≥ RAM процесу) зніміть повний дамп на **несистемний том** (`procdump.exe -accepteula -ma <PID_rphost> D:\Dumps\`) або зафіксуйте довгі `CALL` у ТЖ (див. [Windows Server / ProcDump](/audit-checklist/os/windows/#9-зняття-та-групування-аварійних-дампів-procdump)).
+3. **Відсікти «вбивць» кластера**:
+   - Зависле важке фонове завдання (`app-id = BackgroundJob`), безкінечний цикл чи переповнення памʼяті формуванням гігантського звіту (`CALL` з великим `MemoryPeak`).
+   - Окремо перевірте, чи не увімкнений на бойовому сервері ключ **`-debug`** і чи не перевищено ліміт памʼяті робочих процесів у властивостях кластера.
+</Steps>
+
+---
+
+## Сценарій 5. Аварійні ситуації в PostgreSQL + Linux
+
+<Steps>
+1. **Вичерпано `max_connections` або масове зависання в очікуваннях / `idle in transaction`**:
+   ```sql
+   -- Розподіл підключень за станами й причинами очікувань
+   SELECT state, wait_event_type, wait_event, count(*)
+   FROM pg_stat_activity
+   GROUP BY 1, 2, 3
+   ORDER BY count(*) DESC;
+
+   -- Хто кого блокує (вбудовано з PG 9.6+, без O(N^2) джойнів!)
+   SELECT
+       pid,
+       pg_blocking_pids(pid) AS blocked_by,
+       usename,
+       state,
+       now() - query_start AS query_age,
+       left(query, 150) AS sql_head
+   FROM pg_stat_activity
+   WHERE cardinality(pg_blocking_pids(pid)) > 0;
+   ```
+   - При виявленні завислої сесії у `idle in transaction`, яка тримає блокування: спершу звʼяжіть `pid` з `dbpid` у ТЖ 1С, і за погодженням перервіть `SELECT pg_terminate_backend(<pid>);`.
+2. **Стрімко закінчується місце в `pg_wal`**:
+   - Перевірте неактивні слоти реплікації (`SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) FROM pg_replication_slots;`) або збій `archive_command` (`SELECT * FROM pg_stat_archiver;`). У критичній ситуації перед заповненням 100% диска видаліть мертвий слот (`pg_drop_replication_slot`), розуміючи, що репліку потім доведеться перебудувати.
+3. **Загроза XID wraparound або Linux OOM Killer**:
+   - Перевірте `SELECT datname, age(datfrozenxid) FROM pg_database ORDER BY 2 DESC;` та `dmesg -T | grep -iE 'oom|killed process'`. При наближенні `age(datfrozenxid)` до 1.5–2B терміново усуньте довгі `idle in transaction` / prepared transactions і запустіть цільовий `VACUUM FREEZE` (деталі в [PostgreSQL: Діагностика](/audit-checklist/databases/postgresql-diagnostics/)).
+</Steps>
+
+---
+
+## Сценарій 6. Переповнення `T-Log` (`Error 9002`) або `TempDB` у MS SQL Server
+
+<Steps>
+1. **Чому не обрізається `T-Log` (журнал транзакцій)**? Перевірте `log_reuse_wait_desc` та найстарішу активну транзакцію:
+   ```sql
+   SELECT name, recovery_model_desc, log_reuse_wait_desc
+   FROM sys.databases
+   WHERE database_id > 4;
+
+   DBCC OPENTRAN ([Your1CBase]);
+   ```
+   - Якщо причина `LOG_BACKUP` — негайно запустіть позачерговий **`BACKUP LOG`** на доступний диск (або мережеву шару). **Не переводьте бойову БД в `SIMPLE`** без розуміння, що це миттєво розриває ланцюжок логів для PITR!
+   - Якщо причина `ACTIVE_TRANSACTION` — знайдіть `SPID` через `DBCC OPENTRAN` / Блок 4 (включаючи `sleeping` сесії з `open_transaction_count > 0`) і завершіть завислу транзакцію.
+   - Якщо причина `AVAILABILITY_REPLICA` або `REPLICATION` — перевірте відсталу репліку Always On або зламану реплікацію.
+2. **Аварійне зростання `TempDB`**: перевірте, хто тримає `version_store` (довга транзакція при RCSI) або `user/internal objects`:
+   ```sql
+   SELECT
+       s.session_id,
+       s.login_name,
+       tsu.user_objects_alloc_page_count * 8 / 1024 AS user_obj_mb,
+       tsu.internal_objects_alloc_page_count * 8 / 1024 AS internal_obj_mb,
+       DATEDIFF(MINUTE, at.transaction_begin_time, GETDATE()) AS tx_minutes
+   FROM sys.dm_db_session_space_usage AS tsu
+   JOIN sys.dm_exec_sessions AS s ON tsu.session_id = s.session_id
+   LEFT JOIN sys.dm_tran_session_transactions AS tst ON s.session_id = tst.session_id
+   LEFT JOIN sys.dm_tran_active_transactions AS at ON tst.transaction_id = at.transaction_id
+   WHERE (tsu.user_objects_alloc_page_count + tsu.internal_objects_alloc_page_count) > 0
+      OR at.transaction_begin_time IS NOT NULL
+   ORDER BY tx_minutes DESC, internal_obj_mb DESC;
+   ```
+</Steps>

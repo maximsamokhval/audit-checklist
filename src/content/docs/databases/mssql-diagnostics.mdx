@@ -1,28 +1,28 @@
 ---
-title: "MS SQL: Диагностика и память"
-description: "Диагностика MS SQL Server: ожидания, Query Store, First Responder Kit, 5-фазный аудит памяти, Buffer Pool, PLE, CXPACKET и Latch Contention"
+title: "MS SQL: Діагностика і памʼять"
+description: "Діагностика MS SQL Server: очікування, Query Store, First Responder Kit, 5-фазний аудит памʼяті, Buffer Pool (з LOB), PLE, розмір таблиць, CXPACKET та Latch"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Набор проверенных DMV-скриптов и методик для поиска узких мест по CPU, I/O, ожиданиям, кешу планов и реальной утилизации памяти.
+Перевірені DMV-скрипти й методики для пошуку вузьких місць по CPU, I/O, очікуваннях, кешу планів та реальній утилізації памʼяті MS SQL Server.
 
-## 1. Инструментарий: First Responder Kit и Query Store
+## 1. Інструментарій: First Responder Kit та Query Store
 
-- **Brent Ozar First Responder Kit** — установите в служебную базу (`DBAtools` или `master`): [github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit](https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit).
-  - `sp_Blitz` — разовый аудит конфигурации и рисков.
-  - `sp_BlitzFirst` — baseline по ожиданиям, счётчикам, I/O и текущим запросам.
-  - `sp_BlitzCache` — топ запросов по `memory grant`, `spills`, `reads`, `cpu`.
-  - `sp_BlitzWho` — активные сессии, блокировки, DOP и планы в реальном времени.
-  - `sp_BlitzIndex` — missing/unused/дублирующиеся индексы.
-- **Query Store (Хранилище запросов)** — в современных версиях SQL Server (2016–2022+, где в 2022 он включён по умолчанию) именно Query Store заменяет устаревший *Data Collector* для ретроспективного анализа регрессии планов. См. [обзор Query Store для 1С](https://infostart.ru/1c/articles/1054413/).
+- **Brent Ozar First Responder Kit** — встановіть у службову БД (`DBAtools` або `master`): [github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit](https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit).
+  - `sp_Blitz` — разовий аудит конфігурації й ризиків.
+  - `sp_BlitzFirst` — baseline по очікуваннях, лічильниках, I/O та поточних запитах.
+  - `sp_BlitzCache` — топ запитів за `memory grant`, `spills`, `reads`, `cpu`.
+  - `sp_BlitzWho` — активні сесії, блокування, DOP та плани в реальному часі.
+  - `sp_BlitzIndex` — відсутні, невикористовувані та дубльовані індекси.
+- **Query Store** — у SQL Server 2016–2022+ (у 2022 увімкнений за замовчуванням) замінює застарілий Data Collector для аналізу регресії планів.
 
-## 2. Базовые диагностические запросы
+## 2. Базові діагностичні запити
 
-### Статистика ожиданий («Tell me where it hurts»)
+### Статистика очікувань («Tell me where it hurts»)
 
 <details>
-  <summary>Скрипт анализа sys.dm_os_wait_stats (с фильтрацией фоновых ожиданий)</summary>
+  <summary>Скрипт аналізу sys.dm_os_wait_stats (з фільтрацією фонових очікувань)</summary>
 
 ```sql
 WITH [Waits] AS (
@@ -89,10 +89,10 @@ HAVING SUM([W2].[Percentage]) - MAX([W1].[Percentage]) < 95;
 
 </details>
 
-### Топ запросов по издержкам на ввод-вывод (I/O) и сканированиям таблиц
+### Топ запитів за витратами I/O, розміром таблиць та індексами
 
 <details>
-  <summary>Топ-100 запросов с высокими логическими чтениями и записью</summary>
+  <summary>Топ-100 запитів з високими логічними читаннями та записом</summary>
 
 ```sql
 SELECT TOP (100)
@@ -117,10 +117,35 @@ ORDER BY [Average IO] DESC;
 </details>
 
 <details>
-  <summary>Поиск индексов и таблиц с высокой долей range/table scan</summary>
+  <summary>Топ-30 фізичних таблиць за розміром (дані, індекси, LOB) у поточній БД</summary>
 
 ```sql
-SELECT
+-- Виявляє роздуті таблиці (_Files, ХранилищеЗначения, таблиці ЖР/підсумків), навіть якщо вони витіснені з Buffer Pool
+SELECT TOP (30)
+    s.name AS schema_name,
+    t.name AS table_name,
+    MAX(p.[rows]) AS row_count,
+    CAST(SUM(a.total_pages) * 8.0 / 1024 AS DECIMAL(12, 2)) AS total_mb,
+    CAST(SUM(a.used_pages) * 8.0 / 1024 AS DECIMAL(12, 2)) AS used_mb,
+    CAST(SUM(CASE WHEN a.[type] = 2 THEN a.used_pages ELSE 0 END) * 8.0 / 1024 AS DECIMAL(12, 2)) AS lob_mb
+FROM sys.tables AS t
+JOIN sys.schemas AS s ON t.schema_id = s.schema_id
+JOIN sys.indexes AS i ON t.object_id = i.object_id
+JOIN sys.partitions AS p ON i.object_id = p.object_id AND i.index_id = p.index_id
+JOIN sys.allocation_units AS a ON p.partition_id = a.container_id
+GROUP BY s.name, t.name
+ORDER BY total_mb DESC;
+```
+
+</details>
+
+<details>
+  <summary>Частка range_scan_count (потрібно перевіряти план: Seek vs Scan)</summary>
+
+```sql
+-- Примітка: range_scan_count рахує як проблемні Table/Index Scan, так і здорові діапазонні Index Seek (BETWEEN у регістрах 1С).
+-- Високий показник є приводом відкрити план конкретного запиту й перевірити фактичний оператор (Scan vs Seek).
+SELECT TOP (30)
     o.name AS [Table_Name],
     x.name AS [Index_Name],
     i.partition_number AS [Partition],
@@ -129,7 +154,7 @@ SELECT
     i.range_scan_count * 100.0 / (
         i.range_scan_count + i.leaf_insert_count + i.leaf_delete_count
         + i.leaf_update_count + i.leaf_page_merge_count + i.singleton_lookup_count
-    ) AS [Percent_Scan]
+    ) AS [Percent_Range_Ops]
 FROM sys.dm_db_index_operational_stats(DB_ID(), NULL, NULL, NULL) AS i
 JOIN sys.objects AS o ON o.object_id = i.object_id
 JOIN sys.indexes AS x ON x.object_id = i.object_id AND x.index_id = i.index_id
@@ -138,72 +163,84 @@ WHERE (
     + i.leaf_update_count + i.leaf_page_merge_count + i.singleton_lookup_count
 ) != 0
   AND OBJECTPROPERTY(i.object_id, 'IsUserTable') = 1
-ORDER BY [Percent_Scan] DESC;
+ORDER BY [Percent_Range_Ops] DESC;
 ```
 
 </details>
 
-### Активные логические процессоры и поиск кешированного плана
+### Активні логічні процесори та пошук кешованого плану
 
 ```sql
--- Сколько видимых логических ядер использует SQL Server
+-- Скільки видимих логічних ядер використовує SQL Server
 SELECT scheduler_id, cpu_id, status, is_online
 FROM sys.dm_os_schedulers
 WHERE status = N'VISIBLE ONLINE' AND is_online = 1;
 ```
 
 <details>
-  <summary>Поиск кэшированного плана запроса по фрагменту текста</summary>
+  <summary>Пошук кешованого плану запиту за фрагментом тексту</summary>
 
 ```sql
-SELECT TOP (20)
-    qs.last_execution_time AS Last_execution_time,
+;WITH MatchedStats AS (
+    SELECT TOP (20)
+        qs.last_execution_time,
+        qs.statement_start_offset,
+        qs.statement_end_offset,
+        qs.execution_count,
+        qs.sql_handle,
+        qs.plan_handle,
+        qt.text AS full_text
+    FROM sys.dm_exec_query_stats AS qs
+    CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS qt
+    WHERE qs.last_execution_time > DATEADD(HOUR, -24, GETDATE())
+      AND qt.text LIKE N'%_AccumRg%'
+      AND qt.text NOT LIKE N'%sys.dm_exec_query_stats%'
+    ORDER BY qs.total_elapsed_time DESC
+)
+SELECT
+    ms.last_execution_time,
     SUBSTRING(
-        qt.text,
-        (qs.statement_start_offset / 2) + 1,
-        ((CASE qs.statement_end_offset
-            WHEN -1 THEN DATALENGTH(qt.text)
-            ELSE qs.statement_end_offset
-        END - qs.statement_start_offset) / 2) + 1
+        ms.full_text,
+        (ms.statement_start_offset / 2) + 1,
+        ((CASE ms.statement_end_offset
+            WHEN -1 THEN DATALENGTH(ms.full_text)
+            ELSE ms.statement_end_offset
+        END - ms.statement_start_offset) / 2) + 1
     ) AS Query_text,
     qp.query_plan AS Query_plan,
-    qs.execution_count AS Execution_count
-FROM sys.dm_exec_query_stats AS qs
-CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS qt
-CROSS APPLY sys.dm_exec_query_plan(qs.plan_handle) AS qp
-WHERE qs.last_execution_time > DATEADD(HOUR, -24, GETDATE())
-  AND qt.text LIKE N'%FROM dbo._AccumRg%'
-  AND qt.text NOT LIKE N'%sys.dm_exec_query_stats%';
+    ms.execution_count
+FROM MatchedStats AS ms
+CROSS APPLY sys.dm_exec_query_plan(ms.plan_handle) AS qp;
 ```
 
 </details>
 
-<Aside type="note" title="Переполнение INT в sys.dm_exec_cached_plans">
-Колонка `size_in_bytes` в `sys.dm_exec_cached_plans` имеет тип `INT` (потолок `2 147 483 647` байт = 2 ГБ). Если гигантский план переваливает за 2 ГБ, в DMV отображается `2 147 483 647`, а реальное потребление памяти нужно смотреть в `sys.dm_os_memory_cache_entries` (`pages_kb`, тип `bigint`) по `memory_object_address` (см. Блок 5 в [Аварийный triage](/audit-checklist/checklists/incident-triage/#one-shot-triage-script-запуск-одним-нажатием-f5)).
+<Aside type="note" title="Переповнення INT у sys.dm_exec_cached_plans">
+Колонка `size_in_bytes` у `sys.dm_exec_cached_plans` має тип `INT` (стеля `2 147 483 647` байт = 2 ГБ). Якщо гігантський план перевищує 2 ГБ, у DMV видно лише `2 147 483 647`, а реальне споживання памʼяті дивіться в `sys.dm_os_memory_cache_entries` (`pages_kb`, тип `bigint`) за `memory_object_address` — див. Блок 5 в [Аварійному triage](/audit-checklist/checklists/incident-triage/#one-shot-triage-script-запуск-одним-натисканням-f5).
 </Aside>
 
 ---
 
-## 3. Аудит реальной утилизации памяти (методика перед сокращением RAM)
+## 3. Аудит реальної утилізації памʼяті (методика перед скороченням RAM)
 
-Ключевой принцип: **SQL Server почти всегда стремится занять всю выделенную ему память под кеш. Это нормальный дизайн, а не доказательство нехватки RAM.** Нельзя принимать решение о ресурсах только по Task Manager, `% Memory Used` или факту `Total Server Memory ≈ max server memory`.
+Ключовий принцип: **SQL Server прагне зайняти всю виділену йому памʼять під кеш. Це нормальний дизайн, а не доказ дефіциту RAM.** Не приймайте рішення про памʼять лише за Task Manager або фактом `Total Server Memory ≈ max server memory`.
 
-<Aside type="danger" title="Что НЕ делать на живом production-сервере">
-Запрещено без отдельного окна и согласования запускать `DBCC DROPCLEANBUFFERS`, `DBCC FREEPROCCACHE` или `DBCC FREESYSTEMCACHE('ALL')` — искусственное обрушение кешей создаст деградацию I/O и исказит картину нагрузки.
+<Aside type="danger" title="Що НЕ робити на живому production-сервері">
+Заборонено без погодженого вікна запускати `DBCC DROPCLEANBUFFERS`, `DBCC FREEPROCCACHE` або `DBCC FREESYSTEMCACHE('ALL')` — штучне скидання кешів провокує шторм I/O та спотворює картину навантаження.
 </Aside>
 
-### Пятифазный план оценки RAM
+### Пʼятифазний план оцінки RAM
 
 <Steps>
-1. **Inventory (30–60 мин)** — зафиксировать версию/билд SQL Server, текущие `min`/`max server memory`, состояние памяти ОС (`sys.dm_os_sys_memory`) и процесса (`sys.dm_os_process_memory`).
-2. **Baseline (7–14 дней)** — собирать каждую 1–5 минут снапшоты памяти, memory clerks, active memory grants, `io_virtual_file_stats` и каждые 15 минут `sp_BlitzFirst` + Windows PerfMon counters (чтобы попали пики, закрытие периода, ETL и бэкапы).
-3. **Анализ baseline** — проверить, есть ли признаки реального memory pressure.
-4. **Controlled reduction (1–3 итерации)** — уменьшать **только `max server memory`** (не урезая RAM ВМ сразу!) шагами не более **10–15%** за итерацию (2–4 ГБ до 32 ГБ; 4–8 ГБ для 32–128 ГБ; 8–32 ГБ для 128–512 ГБ) с готовым rollback-скриптом.
-5. **Stabilization (3–7 дней)** — сравнить метрики до/после через `LAG()` (ожидания `RESOURCE_SEMAPHORE*` / `PAGEIOLATCH_*`, I/O read latency, провалы PLE, `Memory Grants Pending`).
+1. **Inventory (30–60 хв)** — зафіксувати версію/білд SQL Server, поточні `min`/`max server memory`, стан памʼяті ОС (`sys.dm_os_sys_memory`) і процесу (`sys.dm_os_process_memory`).
+2. **Baseline (7–14 днів)** — кожні 1–5 хвилин збирати знімки памʼяті, memory clerks, memory grants, `io_virtual_file_stats`, а кожні 15 хв `sp_BlitzFirst` + PerfMon (щоб потрапили піки, закриття періоду та бекапи).
+3. **Аналіз baseline** — перевірити наявність реального memory pressure.
+4. **Controlled reduction (1–3 ітерації)** — зменшувати **лише `max server memory`** (не обрізаючи RAM VM одразу!) кроками ≤ **10–15%** (2–4 ГБ до 32 ГБ; 4–8 ГБ для 32–128 ГБ; 8–32 ГБ для 128–512 ГБ) із готовим rollback-скриптом.
+5. **Stabilization (3–7 днів)** — порівняти очікування `RESOURCE_SEMAPHORE*` / `PAGEIOLATCH_*`, read latency, провали PLE та `Memory Grants Pending` до й після зміни.
 </Steps>
 
 <details>
-  <summary>Базовый скрипт Inventory памяти ОС и SQL Server (read-only)</summary>
+  <summary>Базовий скрипт Inventory памʼяті ОС та SQL Server (read-only)</summary>
 
 ```sql
 SELECT
@@ -232,16 +269,16 @@ ORDER BY pages_mb DESC;
 
 </details>
 
-**Когда RAM можно уменьшать безопасно:** `Memory Grants Pending = 0`, нет роста `RESOURCE_SEMAPHORE` и `Lazy writes/sec` / `Free list stalls/sec` близки к 0, `read latency` и `Page reads/sec` стабильны, а в `sp_BlitzCache @SortOrder = 'memory grant'` нет тяжёлых запросов с огромным `requested_memory_mb` (если есть — сначала оптимизация запросов/индексов, потом сжатие RAM).
+**Коли RAM можна зменшувати безпечно:** `Memory Grants Pending = 0`, немає зростання `RESOURCE_SEMAPHORE` та `Lazy writes/sec` ≈ 0, `read latency` стабільний, а в `sp_BlitzCache @SortOrder = 'memory grant'` немає важких запитів з величезним `requested_memory_mb`.
 
 ---
 
-## 4. Буферный пул (Buffer Pool) и Page Life Expectancy (PLE)
+## 4. Буферний пул (Buffer Pool) та Page Life Expectancy (PLE)
 
-Когда страница данных (8 КБ) изменяется в памяти, она становится **грязной (Dirty Page)**; неизменённая страница в кеше — **чистой (Clean Page)**. Фоновый процесс **Checkpoint** периодически сбрасывает грязные страницы на диск, а **Lazywriter** освобождает старые чистые страницы при нехватке памяти.
+Коли сторінка даних (8 КБ) змінюється в памʼяті, вона стає **Dirty Page**; незмінена сторінка в кеші — **Clean Page**.
 
 <details>
-  <summary>Сколько чистых и грязных страниц в пуле буферов для каждой БД</summary>
+  <summary>Скільки чистих і брудних сторінок у пулі буферів для кожної БД</summary>
 
 ```sql
 SELECT
@@ -255,47 +292,49 @@ ORDER BY DB_NAME(database_id);
 
 </details>
 
-![Чистые и грязные страницы в пуле буферов](../../../assets/images/mssql-bpool-clean-dirty.png)
+![Чисті та брудні сторінки в пулі буферів](../../../assets/images/mssql-bpool-clean-dirty.png)
 
-Для проверки распределения памяти по клеркам (`MEMORYCLERK_SQLBUFFERPOOL` и др.) и таблицам текущей БД:
+Розподіл памʼяті за клерками (`sys.dm_os_memory_clerks`):
 
-```sql
--- Распределение по клеркам памяти
-SELECT TOP (10) [type], SUM(pages_kb) / 1024 AS SizeMb
-FROM sys.dm_os_memory_clerks
-GROUP BY [type]
-ORDER BY SUM(pages_kb) / 1024 DESC;
-```
+![Клерки памʼяті SQL Server](../../../assets/images/mssql-memory-clerks.png)
 
-![Клерки памяти SQL Server](../../../assets/images/mssql-memory-clerks.png)
+Таблиці та індекси, що займають найбільше Buffer Pool у поточній БД (із попередньою агрегацією по `allocation_unit_id`, що знижує навантаження на великих пулах, та коректним звʼязуванням **`LOB_DATA`** через `partition_id`):
 
 ```sql
--- Какие таблицы и индексы занимают больше всего памяти в Buffer Pool текущей БД
-SELECT
+WITH BufferByAU AS (
+    SELECT
+        allocation_unit_id,
+        COUNT(*) AS page_count
+    FROM sys.dm_os_buffer_descriptors WITH (NOLOCK)
+    WHERE database_id = DB_ID()
+    GROUP BY allocation_unit_id
+)
+SELECT TOP (30)
     OBJECT_NAME(p.[object_id]) AS [Object Name],
     p.index_id,
-    DB_NAME(b.database_id) AS [Database],
     i.name AS [Index Name],
-    CAST(COUNT(*) / 128.0 AS DECIMAL(10, 2)) AS [Buffer Size (MB)],
-    COUNT(*) AS [Buffer Count],
-    p.[rows] AS [Row Count],
+    a.[type_desc] AS [Alloc Type],
+    CAST(SUM(b.page_count) / 128.0 AS DECIMAL(12, 2)) AS [Buffer Size (MB)],
+    SUM(b.page_count) AS [Buffer Count],
+    MAX(p.[rows]) AS [Row Count],
     p.data_compression_desc AS [Compression Type]
-FROM sys.allocation_units AS a WITH (NOLOCK)
-INNER JOIN sys.dm_os_buffer_descriptors AS b WITH (NOLOCK) ON a.allocation_unit_id = b.allocation_unit_id
-INNER JOIN sys.partitions AS p WITH (NOLOCK) ON a.container_id = p.hobt_id
-INNER JOIN sys.indexes AS i WITH (NOLOCK) ON p.object_id = i.object_id AND p.index_id = i.index_id
-WHERE b.database_id = DB_ID()
-  AND p.[object_id] > 10
-GROUP BY p.[object_id], p.index_id, p.data_compression_desc, p.[rows], DB_NAME(b.database_id), i.name
+FROM BufferByAU AS b
+JOIN sys.allocation_units AS a WITH (NOLOCK) ON b.allocation_unit_id = a.allocation_unit_id
+JOIN sys.partitions AS p WITH (NOLOCK)
+    ON (a.[type] IN (1, 3) AND a.container_id = p.hobt_id)
+    OR (a.[type] = 2 AND a.container_id = p.partition_id)
+JOIN sys.indexes AS i WITH (NOLOCK) ON p.object_id = i.object_id AND p.index_id = i.index_id
+WHERE p.[object_id] > 100
+GROUP BY p.[object_id], p.index_id, i.name, a.[type_desc], p.data_compression_desc
 ORDER BY [Buffer Count] DESC
 OPTION (RECOMPILE);
 ```
 
-![Таблицы в буферном кеше](../../../assets/images/mssql-buffer-cache-objects.png)
+![Таблиці в буферному кеші](../../../assets/images/mssql-buffer-cache-objects.png)
 
-Если в топе оказывается крупная таблица, из которой приложение запрашивает мало строк, вероятна проблема отсутствующего индекса или полного сканирования, которое **вымывает буферный кеш** и обрушивает **PLE**.
+Якщо в топі опиняється велика таблиця при дрібних запитах застосунку — ймовірно відсутній індекс або йде повне сканування, яке вимиває Buffer Pool і обвалює **PLE**.
 
-### Page Life Expectancy (PLE) и `committed_target_kb`
+### Page Life Expectancy (PLE) та `committed_target_kb`
 
 ```sql
 SELECT physical_memory_kb, virtual_memory_kb, committed_kb, committed_target_kb
@@ -304,13 +343,11 @@ FROM sys.dm_os_sys_info;
 
 ![committed_kb vs committed_target_kb](../../../assets/images/mssql-sys-info-memory.png)
 
-- `committed_kb` — текущий объём памяти, выделенный буферному кешу.
-- `committed_target_kb` — целевой объём, который буферный менеджер стремится удерживать.
+![Поточне значення PLE](../../../assets/images/mssql-ple-counter.png)
 
-**PLE (Page Life Expectancy)** показывает, сколько секунд в среднем страница остаётся в буферном кеше без обращений.
+Детальний розрахунок PLE по NUMA-нодах (фільтруємо лише `Buffer Node`, щоб не дублювати рядки з `Buffer Manager`):
 
 ```sql
--- Детальный расчёт PLE и пропускной способности пула по NUMA-нодам
 SELECT
     Ple.[node],
     LTRIM(STR([pagelife_s] / 3600)) + ':'
@@ -323,54 +360,44 @@ SELECT
 FROM (
     SELECT [instance_name] AS [node], [cntr_value] AS [pagelife_s]
     FROM sys.dm_os_performance_counters
-    WHERE [counter_name] = 'Page life expectancy'
+    WHERE [object_name] LIKE N'%:Buffer Node%'
+      AND [counter_name] = N'Page life expectancy'
 ) AS Ple
 INNER JOIN (
     SELECT [instance_name] AS [node], [cntr_value] AS [databasepages]
     FROM sys.dm_os_performance_counters
-    WHERE [counter_name] = 'Database pages'
+    WHERE [object_name] LIKE N'%:Buffer Node%'
+      AND [counter_name] = N'Database pages'
 ) AS Dp ON Ple.[node] = Dp.[node];
 ```
 
-![Текущее значение PLE](../../../assets/images/mssql-ple-counter.png)
+![Детальний вивід PLE та розміру пула по нодах](../../../assets/images/mssql-ple-node-details.png)
 
-![Детальный вывод PLE и размера пула по нодам](../../../assets/images/mssql-ple-node-details.png)
-
-> **Важно про порог PLE:** старое правило «PLE должен быть выше 300 секунд» устарело со времён серверов с 4 ГБ ОЗУ. Более адекватный ориентир — `DataCacheSizeInGB / 4 * 300` (например, для 58 ГБ пула порог ≈ 4350 сек). Но главное — смотреть **тренд и резкие провалы PLE в связке с `Page reads/sec`, `Lazy writes/sec` и storage latency**.
-
-Если PLE резко падает:
-1. Проверьте `sys.dm_os_waiting_tasks` на `PAGEIOLATCH_SH` (текущие чтения с диска).
-2. Найдите запросы с высокими физическими чтениями в `sys.dm_exec_query_stats` или Query Store, либо огромные memory grants в `sys.dm_exec_query_memory_grants`.
-3. Сопоставьте провалы по времени с регламентными джобами обслуживания (`CHECKDB`, реиндексация, бэкапы).
+> **Важливо про поріг PLE:** правило «PLE > 300 с» застаріло. Сучасний орієнтир — **`DataCacheSizeInGB / 4 * 300`** (наприклад, для 58 ГБ пула поріг ≈ 4350 с), а головне — відсутність різких провалів PLE у поєднанні з `Page reads/sec` та storage latency.
 
 ---
 
-## 5. Ожидания `CXPACKET`, кардинальность и конфликты Latch
+## 5. Очікування `CXPACKET`, кардинальність та конфлікти Latch
 
-### Ожидания `CXPACKET` и параллелизм
+### Очікування `CXPACKET` і паралелізм
 
-`CXPACKET` (*Class Exchange Packet*) возникает при обмене строками между параллельными потоками (производитель / потребитель) одного запроса. Наличие `CXPACKET` само по себе нормально и говорит лишь о том, что план выполняется параллельно. Проблемой оно становится при перекосе работы между потоками (когда один поток «тащит» почти все данные, пока остальные ждут) или из-за слишком низкого `Cost Threshold for Parallelism = 5`. Подробнее: [Troubleshooting the CXPACKET wait type in SQL Server](https://www.sqlshack.com/troubleshooting-the-cxpacket-wait-type-in-sql-server/).
+`CXPACKET` (*Class Exchange Packet*) виникає при обміні рядками між паралельними потоками одного запиту. Сама поява `CXPACKET` нормальна; проблемою є перекіс навантаження між потоками або низький `Cost Threshold for Parallelism = 5`. Детальніше: [Troubleshooting the CXPACKET wait type](https://www.sqlshack.com/troubleshooting-the-cxpacket-wait-type-in-sql-server/).
 
-### Кардинальность и селективность статистики
+### Кардинальність і селективність статистики
 
-- **Кардинальность колонки** — количество уникальных значений (`SELECT COUNT(DISTINCT column_name)`).
-- **Селективность индекса** — `1 / количество_уникальных_значений` (чем меньше доля возвращаемых строк по фильтру, тем эффективнее индекс для оптимизатора).
-- Оценить состояние статистики по таблице 1С:
+- **Кардинальність колонки** — кількість унікальних значень (`SELECT COUNT(DISTINCT column_name)`).
+- **Селективність індексу** — `1 / кількість_унікальних_значень`. Перевірка статистики таблиці 1С:
   ```sql
   SELECT * FROM sys.stats WHERE object_id = OBJECT_ID('_Reference250');
   DBCC SHOW_STATISTICS('_Reference250', '_Reference250_2');
   ```
 
-### Конфликты Latch (Latch Contention)
+### Конфлікти Latch (Latch Contention)
 
-Конфликты Latch — кратковременная внутренняя синхронизация доступа потоков к структурам памяти (например, к страницам распределения в `TempDB` `PAGELATCH_UP`/`PAGELATCH_EX` или к горячим страницам индекса при последовательных вставках). Методика разбора зависит от класса ожидания (`PAGELATCH_*` в памяти vs `PAGEIOLATCH_*` на диске) и решается увеличением файлов `TempDB` или изменением структуры ключей/партиционирования.
+Конфлікти Latch — внутрішня синхронізація доступу потоків до структур памʼяті (`PAGELATCH_*` на `TempDB` або гарячих сторінках індексу vs дисковий `PAGEIOLATCH_*`). Лікується додаванням файлів даних `TempDB` або переглядом ключів.
 
-## Источники
+## Джерела
 
-- [ИТС — Высокая загрузка CPU на сервере СУБД MS SQL Server](https://its.1c.ru/db/metod8dev#content:5861:hdoc)
-- [SQLskills — Справочник ожиданий CXPACKET](https://www.sqlskills.com/help/waits/cxpacket/)
-- [SQLShack — SQL Server Buffer Pool in action](https://www.sqlshack.com/sql-server-buffer-pool-action/)
-- [LogicalRead — SQL Server Memory Buffer Pools](https://logicalread.com/sql-server-memory-buffer-pools-pd01/)
-- [Red Gate — Showplan Operator of the Week: SORT](https://www.red-gate.com/simple-talk/databases/sql-server/learn/showplan-operator-of-the-week-sort/)
-- [Microsoft Learn — Справочник по операторам Showplan](https://learn.microsoft.com/ru-ru/sql/relational-databases/showplan-logical-and-physical-operators-reference?view=sql-server-ver16)
-- [Microsoft Learn — Troubleshoot out of memory or low memory issues](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-issues)
+- [ИТС — Высокая загрузка CPU на сервере MS SQL](https://its.1c.ru/db/metod8dev#content:5861:hdoc)
+- [SQLskills — Довідник очікувань CXPACKET](https://www.sqlskills.com/help/waits/cxpacket/)
+- [Microsoft Learn — Troubleshoot out of memory issues](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-issues)

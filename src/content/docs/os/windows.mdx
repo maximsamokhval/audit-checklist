@@ -1,89 +1,93 @@
 ---
 title: "Windows Server"
-description: "Настройка Windows Server для 1С и СУБД: питание, диски 64 КБ, исключения Defender, сеть TCP/AFD, IPv4/IPv6, RAS и PerfMon с PID"
+description: "Налаштування Windows Server для 1С і СУБД: живлення, диски 64 КБ, Defender, мережа TCP/AFD, IPv4/IPv6, RAS, PerfMon PID, мережева діагностика та ProcDump"
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-Практические настройки Windows Server для серверов приложений 1С и СУБД.
+Практичні налаштування Windows Server для серверів застосунків `1С:Підприємство` та СУБД (`MS SQL Server` / `PostgreSQL`).
 
-## 1. Электропитание и производительность ОС
+## 1. Електроживлення та продуктивність ОС
 
-На сервере должен быть активен профиль **Высокая производительность** (и отключено энергосбережение CPU / C-States на уровне BIOS/гипервизора).
+На сервері має бути активний профіль **High Performance** (та вимкнене енергозбереження CPU / `C-States` на рівні BIOS або гіпервізора).
 
 ```powershell
-# Проверить активную схему и максимальное состояние процессора
+# Перевірити активну схему та максимальний стан процесора
 powercfg /getactivescheme
 powercfg /query SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX
 
-# Переключить на Высокую производительность
+# Переключити на High Performance
 powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
 ```
 
-В свойствах системы (`SystemPropertiesPerformance.exe` → Дополнительно) приоритет распределения времени процессора должен стоять на **Фоновые службы** (*Background services*).
+У властивостях системи (`SystemPropertiesPerformance.exe` → Advanced) пріоритет розподілу часу процесора виставте на **Background services**.
 
-## 2. Диски для БД (64 КБ) и антивирус
+## 2. Диски для БД (64 КБ) та виключення антивіруса
 
-- Тома под файлы данных (`.mdf`, `.ndf`), журналы (`.ldf`) и `TempDB` форматируйте с размером единицы распределения **64 КБ** (8 страниц SQL Server по 8 КБ = 1 экстент):
+Томи під файли даних (`.mdf`, `.ndf`), журнали транзакцій (`.ldf`), `PGDATA`/`pg_wal` і `TempDB` форматуйте з розміром кластера NTFS **64 КБ** (8 сторінок SQL Server по 8 КБ = 1 екстент).
 
 ```powershell
-# Внимание: Format-Volume уничтожает данные на новом диске!
-Format-Volume -DriveLetter D -FileSystem NTFS -AllocationUnitSize 64KB -NewFileSystemLabel "SQLData" -Confirm:$false
+# Локаленезалежна перевірка розміру кластера існуючого тому D: (працює на EN/RU/UK Windows)
+Get-CimInstance Win32_Volume -Filter "DriveLetter='D:'" | Select-Object DriveLetter, Label, FileSystem, BlockSize
+
+# УВАГА: Format-Volume знищує дані! Спочатку перевірте номер/літеру диска через Get-Disk / Get-Volume.
+# Format-Volume -DriveLetter D -FileSystem NTFS -AllocationUnitSize 64KB -NewFileSystemLabel "SQLData"
 ```
 
-<Aside type="caution" title="Windows Defender / антивирус">
-Не удаляйте и не отключайте антивирус вслепую без компенсирующих мер. Для серверов БД и 1С правильно настроить **исключения** на реальное сканирование:
-- файлы и каталоги БД (`.mdf`, `.ndf`, `.ldf`, каталоги PostgreSQL, папки бэкапов);
-- каталог кластера 1С (`srvinfo`) и каталог технологического журнала;
-- процессы `sqlservr.exe`, `postgres.exe`, `ragent.exe`, `rmngr.exe`, `rphost.exe`, `ras.exe`.
+<Aside type="caution" title="Windows Defender / EDR та антивірус">
+Не вимикайте захист наосліп без компенсуючих заходів. Додайте до **виключень реального моніторингу**:
+- каталоги й файли БД (`.mdf`, `.ndf`, `.ldf`, каталоги PostgreSQL, папки бекапів);
+- каталог кластера 1С (`srvinfo`) і каталоги ТЖ/дампів;
+- процеси `sqlservr.exe`, `postgres.exe`, `ragent.exe`, `rmngr.exe`, `rphost.exe`, `ras.exe`.
 </Aside>
 
-- Для критичных production-серверов переведите обновления Windows в контролируемый режим (доставка/установка вручную в согласованное окно обслуживания без внезапных перезагрузок).
+Для критичних production-серверів переведіть оновлення Windows у контрольований режим (установка лише в погоджене сервісне вікно без раптових автоперезавантажень).
 
-## 3. Приоритет IPv4 над IPv6
+## 3. Пріоритет IPv4 над IPv6
 
-Начиная с Windows Vista / Server 2008 по умолчанию IPv6 имеет более высокий приоритет, чем IPv4, даже если IPv6 снят галочкой в GUI сетевого адаптера.
+За замовчуванням у Windows Server IPv6 має вищий пріоритет, ніж IPv4 (навіть якщо знято прапорець IPv6 у властивостях адаптера), що може викликати приховані таймаути резолву імен між вузлами 1С і СУБД.
 
 ```cmd
 netsh interface ipv6 show prefixpolicies
 ```
 
-Префикс `::ffff:0:0/96` отвечает за IPv4 (метка `Label 4`). Если его `Precedence` ниже `::/0`:
+Префікс `::ffff:0:0/96` відповідає за IPv4 (`Label 4`). Якщо його `Precedence` нижче `::/0` (`40`), підніміть його до `45` (вище `::/0`, але нижче IPv6 loopback `::1/128 = 50`):
 
 <Tabs>
-<TabItem label="Через реестр (требует перезагрузки)">
+<TabItem label="Через реєстр (потребує перезавантаження)">
 
 ```cmd
 reg add "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters" /v DisabledComponents /t REG_DWORD /d 0x20 /f
 ```
 
 </TabItem>
-<TabItem label="Оперативно через netsh (без перезагрузки)">
+<TabItem label="Оперативно через netsh (без перезавантаження)">
 
 ```cmd
-netsh interface ipv6 set prefix ::ffff:0:0/96 55 4
+netsh interface ipv6 set prefix ::ffff:0:0/96 45 4
 ```
 
 </TabItem>
 </Tabs>
 
-## 4. Тюнинг сетевого стека под высокую нагрузку
+## 4. Тюнінг мережевого стека під високе навантаження
 
-При большом числе клиентских/серверных сессий 1С стандартного пула эфемерных портов и `TcpTimedWaitDelay` может не хватать:
+При великій кількості клієнтських і міжсерверних сесій 1С стандартного пулу ефемерних портів (`49152–65535`) і таймаута `TIME_WAIT` може бракувати:
 
 ```cmd
-:: Расширение диапазона динамических портов (требует проверки, нет ли конфликта с портами сервисов)
-netsh int ipv4 set dynamicport tcp start=10000 num=64510
-netsh int ipv4 set dynamicport udp start=10000 num=64510
+:: Стандартний діапазон 20000–65535 (не зачіпає порти Zabbix 10050–10051 і не виходить за межі 65535):
+netsh int ipv4 set dynamicport tcp start=20000 num=45536
+netsh int ipv4 set dynamicport udp start=20000 num=45536
+
+:: Якщо Zabbix Agent не використовується або порти перевірені — допустимо start=10000 num=55536
 ```
 
-Параметры реестра (применяются после перезагрузки):
+Параметри реєстру (застосовуються після перезавантаження; застарілий ключ `MaxUserPort` часів Windows Server 2003 не використовується):
 
 ```text
 HKLM\System\CurrentControlSet\Services\Tcpip\Parameters
   MaxFreeTcbs       = 100000   (DWORD)
   TcpTimedWaitDelay = 30       (DWORD)
-  MaxUserPort       = 65534    (DWORD)
 
 HKLM\System\CurrentControlSet\Services\AFD\Parameters
   EnableDynamicBacklog     = 1      (DWORD)
@@ -92,9 +96,9 @@ HKLM\System\CurrentControlSet\Services\AFD\Parameters
   DynamicBacklogGrowthDelta = 10    (DWORD)
 ```
 
-## 5. Регистрация службы RAS (сервер администрирования 1С)
+## 5. Реєстрація служби RAS (сервер адміністрування 1С)
 
-Перед запуском подставьте актуальный номер установленной версии платформы в `v8ver`:
+Підставте актуальний номер встановленої версії платформи у `v8ver`:
 
 ```cmd
 @echo off
@@ -106,132 +110,119 @@ set AgentName=localhost
 set RASPort=1545
 set SrvcName="1C:Enterprise 8.3 Remote Server"
 set BinPath="\"C:\Program Files\1cv8\%v8ver%\bin\ras.exe\" cluster --service --port=%RASPort% %AgentName%:%CtrlPort%"
-set Description="Сервер администрирования 1С:Предприятия 8.3"
+set Description="Remote Administration Server 1C:Enterprise 8.3"
 
-rem sc stop %SrvcName%
-rem sc delete %SrvcName%
 sc create %SrvcName% binPath= %BinPath% start= auto displayname= %Description%
 ```
 
-После создания задайте учётную запись запуска службы и запустите её. Не забудьте открыть порт `1545` только для доверенных хостов администрирования.
+Задайте обліковий запис служби, запустіть її та відкрийте порт `1545` у firewall виключно для довірених хостів адміністрування й моніторингу.
 
-## 6. Утилиты диагностики и OneScript
+## 6. Утиліти діагностики та OneScript
 
-Полезный базовый набор для `C:\Tools` (ярлык удобно вынести на рабочий стол администратора):
+Рекомендований набір інструментів для окремого несистемного каталогу (наприклад, `D:\Tools`, із перевіркою вільного місця на диску):
 
-- **Sysinternals** (`Process Explorer`, `RAMMap`, `ProcDump`, `BgInfo` — для отображения имени хоста, IP и свободного места на дисках):
+- **Sysinternals** (`Process Explorer`, `RAMMap`, `ProcDump`, `BgInfo`):
   ```powershell
   choco install sysinternals -y
   ```
-- **OneScript** и менеджер версий `ovm`: [oscript.io/downloads](https://oscript.io/downloads) / релизы [ovm на GitHub](https://github.com/oscript-library/ovm/releases).
+- **OneScript** та менеджер версій `ovm`: [oscript.io/downloads](https://oscript.io/downloads) / [ovm на GitHub](https://github.com/oscript-library/ovm/releases).
 
-## 7. Performance Monitor (PerfMon), `typeperf` и `logman`
+## 7. Performance Monitor (PerfMon), `typeperf` та `logman`
 
-### Включение отображения PID процессов (`rphost#1` → `rphost_1234`)
+### Відображення PID процесів (`rphost#1` → `rphost_1234`)
 
-По умолчанию при нескольких рабочих процессах `rphost` PerfMon нумерует их как `rphost`, `rphost#1`, `rphost#2` — невозможно сопоставить график с конкретным PID из кластера 1С. Чтобы отображался **PID процесса**:
+За замовчуванням PerfMon нумерує однакові процеси без PID. Щоб бачити точний PID кожного `rphost`:
 
 ```cmd
 reg add "HKLM\SYSTEM\CurrentControlSet\Services\PerfProc\Performance" /v ProcessNameFormat /t REG_DWORD /d 2 /f
 ```
 
-### Получение списка доступных счётчиков
+### Отримання списку доступних лічильників
 
 ```cmd
 typeperf -q [object]
 typeperf -qx [object]
-typeperf -qx -y -o counters.txt
+typeperf -qx -y -o D:\PerfLogs\counters.txt
 ```
 
-Где `[object]` — необязательный фильтр, например `PhysicalDisk` или `SQLServer:Buffer Manager`.
+### Збір лічильників через `logman`
 
-### Сборка данных через `logman`
-
-Создайте файл `assembled.txt` (по одному счётчику на строку):
+Створіть файл `assembled.txt` (один лічильник на рядок; використовуйте `(*)` для окремого контролю томів дисків і за потреби додавайте `\SQLServer:*` метрики з [довідника метрик](/audit-checklist/monitoring/metrics-and-tools/#1-порогові-значення-лічильників-та-метрик)):
 
 ```text
 \Process(1cv8*)\% Processor Time
 \Process(1cv8*)\Private Bytes
-\Process(1cv8*)\Virtual Bytes
 \Process(ragent*)\% Processor Time
 \Process(ragent*)\Private Bytes
-\Process(ragent*)\Virtual Bytes
 \Process(rphost*)\% Processor Time
 \Process(rphost*)\Private Bytes
-\Process(rphost*)\Virtual Bytes
 \Process(rmngr*)\% Processor Time
 \Process(rmngr*)\Private Bytes
-\Process(rmngr*)\Virtual Bytes
 \Processor(_Total)\% Processor Time
-\Processor(_Total)\Interrupts/sec
-\LogicalDisk(_Total)\Free Megabytes
+\Processor(_Total)\% Privileged Time
+\LogicalDisk(*)\Free Megabytes
 \Memory\Available MBytes
 \Memory\Pages/sec
-\Memory\Pages Output/sec
+\Memory\% Committed Bytes In Use
 \Network Interface(*)\Bytes Total/sec
 \System\Processor Queue Length
 \System\Context Switches/sec
-\System\Threads
 \PhysicalDisk(*)\Avg. Disk Queue Length
 \PhysicalDisk(*)\Avg. Disk sec/Read
 \PhysicalDisk(*)\Avg. Disk sec/Write
 ```
 
-Создайте и запустите кольцевой сборщик (`bincirc`) с интервалом 5 секунд:
+Створіть та запустіть кільцевий збір (`bincirc` на фіксований розмір на несистемному томі; не комбінуйте без потреби `-f bincirc` з `-v mmddhhmm`, щоб не накопичувались десятки неконтрольованих `.blg`-файлів):
 
 ```cmd
 chcp 65001
-logman create counter live_1c_counter -f bincirc -max 1024 -o C:\PerfLogs\live_1c_counter.blg
-logman update counter live_1c_counter -cf assembled.txt
-logman update counter live_1c_counter -si 5 -v mmddhhmm
+logman create counter live_1c_counter -f bincirc -max 1024 -o D:\PerfLogs\live_1c_counter.blg -cf D:\PerfLogs\assembled.txt -si 5
 logman start live_1c_counter
 ```
 
-Все пороговые значения и интерпретация счётчиков перенесены в единый раздел: [Метрики и инструменты мониторинга](/audit-checklist/monitoring/metrics-and-tools/).
+## 8. Мережева діагностика при експрес-аудиті
 
-## 8. Сетевая диагностика при экспресс-аудите
+Коли користувачі скаржаться на обриви або «гальма», яких немає при запуску клієнта локально на сервері 1С:
 
-Когда пользователи жалуются на обрывы или «тормоза», которых нет при запуске клиента локально на сервере 1С:
+- **Дотримуйтесь правила «1 хопа»** між термінальним сервером (TS), сервером 1С та сервером СУБД — одна підмережа/VLAN, лінк ≥ **1 Гбіт/с**, статичні IP та стабільний DNS. Постійна робота «товстого» клієнта через Wi-Fi чи 100 Мбіт/с неприпустима.
+- **Перевірте маршрут та відсутність проміжних інспекторів (DPI / L7-firewall / проксі)** між серверами:
+  ```cmd
+  tracert <IP_сервера_СУБД>
+  ```
+- **Перевірте втрати на великих пакетах** (стандартний 32-байтний `ping` приховує проблеми MTU, фрагментації та активного обладнання):
+  ```cmd
+  :: Лише для Windows! (На Linux -l позначає preload-флуд)
+  ping -n 100 -l 50000 <IP_сервера_1С_або_СУБД>
+  ```
+- **Кореляція обривів із ТЖ за точним часом**: за потреби глибокої трасировки використайте сторонню утиліту `hrping` (від cFos, не входить у Windows чи Sysinternals) із **обмеженням числа пакетів** або ротацією на окремому томі:
+  ```cmd
+  hrping -n 600 -s 100 -T -l 1024 <IP_сервера> > D:\Tools\ping.log
+  ```
 
-- **Соблюдайте правило «1 хопа»** между терминальным сервером (TS), сервером 1С и сервером СУБД — все они должны быть в одной подсети/VLAN на скорости не ниже **1 Гбит/с** со **статическими IP** и стабильным DNS. Постоянная работа «толстого» клиента через Wi-Fi или 100 Мбит/с-линки недопустима.
-- **Проверьте маршрут и отсутствие промежуточных инспекторов (DPI / L7-firewall / прокси)** между серверами:
+## 9. Зняття та групування аварійних дампів (`ProcDump`)
 
-```cmd
-tracert <IP_сервера_СУБД>
-```
+При падіннях або зависаннях процесів кластера `1С` (`rphost.exe`, `ragent.exe`):
 
-- **Проверьте потери на крупных пакетах** (обычный 32-байтный `ping` часто скрывает проблемы MTU, фрагментации и дефекты сетевого оборудования):
-
-```cmd
-ping -n 100 -l 50000 <IP_сервера_1С_или_СУБД>
-```
-
-- **Коррелируйте сетевые провалы с ошибками ТЖ по времени**: запустите фоновый пинг с метками времени на проблемном участке (`hrping` сохраняет точные timestamp до миллисекунды для сопоставления с `EXCP`/`ATTN`/`CLSTR`):
-
-```cmd
-hrping -t -s 100 -T -l 1024 <IP_сервера> > C:\Tools\ping.log
-```
-
-## 9. Снятие и группировка аварийных дампов (`ProcDump`)
-
-При периодических падениях или зависаниях `rphost`, `ragent` или `sqlservr.exe`:
-
-1. На сервере 1С на Windows включите автосбор минидампов через `<dump>` в `logcfg.xml` — **обязательно в отдельный каталог от ТЖ** (см. [шаблоны logcfg.xml](/audit-checklist/tech-journal/configs/#сбор-аварийных-дампов-dump)).
-2. Для ручного снятия полного дампа зависшего процесса (перед перезапуском) или перехвата необработанного исключения используйте `procdump.exe` из Sysinternals:
+1. Увімкніть автозбір мінідампів 1С через директиву `<dump>` у `logcfg.xml` — на **окремому томі та в окремому каталозі від логів ТЖ** (див. [шаблони logcfg.xml](/audit-checklist/tech-journal/configs/#збір-аварійних-дампів-dump)).
+2. Для ручного зняття дампа завислого процесу або перехоплення **необробленого (unhandled)** падіння використовуйте `procdump.exe` з Sysinternals:
 
 ```cmd
-:: Моментальный полный дамп зависшего процесса без его завершения:
-procdump.exe -ma <PID> C:\Dumps\
+:: Моментальний повний дамп завислого rphost перед примусовим рестартом (перевірте, що на D: вільно >= RAM процесу):
+procdump.exe -accepteula -ma <PID_rphost> D:\Dumps\
 
-:: Ожидание первого необработанного исключения и завершение с полным дампом (учитывайте объём свободного диска >= RAM процесса):
-procdump.exe -ma -t -e 1 -f "" -l -o <PID> C:\Dumps\
+:: Очікування необробленого (second-chance) виключення та дамп при падінні процесу:
+procdump.exe -accepteula -ma -e -t <PID_rphost> D:\Dumps\
 ```
 
-3. **Контролируйте динамику по смещению (`offset`)**: файлы дампов группируйте по шаблону **`<имя_процесса> + <версия_платформы> + <смещение_адреса>`**. Еженедельный подсчёт показывает, повторяется ли одна и та же ошибка платформы/драйвера или после обновления появилась новая точка падения.
+<Aside type="danger" title="Небезпечні прапорці та дамп sqlservr.exe">
+- **Ніколи** не запускайте `procdump -e 1 -f ""` у production: ключ `-e 1` без фільтра ловить *перше ж* оброблюване (`first-chance`) C++/.NET виключення, яких тисячі в штатній роботі, і миттєво заморозить робочий процес.
+- Не знімайте повний дамп памʼяті (`-ma`) для великого `sqlservr.exe` (64–256 ГБ RAM) на диск `C:` — це заморозить СУБД на хвилини і переповнить системний диск. Для SQL Server аналізуйте вбудовані мінідампи в каталозі `LOG\SQLDump*.mdmp`.
+</Aside>
 
-## Источники
+3. **Групуйте статистику за зсувом (`offset`)**: групуйте файли дампов за шаблоном **`<імʼя_процесу> + <версія_платформи> + <offset>`**. Щотижнева динаміка покаже, чи падає кластер через стару помилку платформи/драйвера, чи після оновлення зʼявилася нова точка крашу.
 
-- [Инфостарт — Сбор и анализ счётчиков производительности Windows/1С/MS SQL](https://infostart.ru/1c/articles/1437774/)
-- [Habr — Настройка Performance Monitor](https://habr.com/ru/articles/556296/)
-- [Red9 — Best practices for storage on SQL Server](https://red9.com/blog/best-practices-for-storage-on-sql-server/)
-- [Red9 — How to configure antivirus for SQL Server](https://red9.com/blog/how-to-configure-antivirus-for-sql-server/)
+## Джерела
+
+- [ИТС — Настройка ОС и серверов 1С](https://its.1c.ru/db/metod8dev/content/5899/hdoc)
+- [Red9 — Best practices for storage and antivirus on SQL Server](https://red9.com/blog/best-practices-for-storage-on-sql-server/)
+- [Microsoft Sysinternals — ProcDump](https://learn.microsoft.com/en-us/sysinternals/downloads/procdump)

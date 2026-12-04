@@ -1,0 +1,119 @@
+---
+title: "HA, Failover та DR (PITR)"
+description: "Архітектура відмовостійкості кластера 1С, MS SQL Always On AG / FCI, PostgreSQL Patroni та PgBouncer, а також перевірені runbook-и відновлення PITR"
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Наявність одного сервера 1С або файлу бекапа без продуманого **failover** і перевіреної процедури **Point-in-Time Recovery (PITR)** не гарантує безперервності бізнесу. Нижче — ключові архітектурні вимоги HA та runbook-и DR.
+
+---
+
+## 1. Кластер 1С:Підприємство (Fault Tolerance)
+
+- **Мінімальна топологія без split-brain**: два сервери 1С у кластері захищають від падіння одного робочого процесу чи вузла, але для автоматичного кворуму центральних менеджерів і відмовостійкої реплікації сервісів краще проєктувати **3 вузли** або чіткі вимоги призначення функціональності (ТНФ).
+- **Резервування центрального сервера (`ragent` / `rmngr`)**:
+  - У консолі кластера (або через `rac`) задайте **Рівень відмовостійкості ≥ 1** (лише якщо в кластері ≥ 2 робочих серверів! Для 1 сервера сенсу в > 0 немає).
+  - При створенні серверів виключіть залежність клієнта від однієї точки: у рядку підключення перелічуйте кілька центральних серверів кластера через кому (`srv1c-01,srv1c-02`).
+- **Ізоляція навантаження через ТНФ (blast radius isolation)**:
+  - Виділяйте окремі процеси/вузли під **`Сервіс фонових завдань`**, **`HTTP/Web-сервіси`** та інтерактивних користувачів, щоб масовий обмін або падіння регламенту не «клали» UI всьому офісу.
+  - **Пастка сервісу ліцензування**: якщо через ТНФ закріпити `Сервіс ліцензування` жорстко лише на одному вузлі (`Назначать` / `Не назначать`), відмова цього вузла зупинить увесь кластер навіть при резервуванні `rphost`. Якщо сервер виділений виключно під програмні ліцензії, встановіть йому `0` ІБ/зʼєднань на процес та зафіксуйте апаратні параметри ВМ, або забезпечте резервний вузол ліцензування.
+- **Веб-публікації (`IIS` / `Apache`)**: для HA розгортайте ≥ 2 веб-ноди за балансувальником (`HAProxy` / `Nginx` / NLB) зі sticky sessions (при необхідності для старих версій) та однаковим `default.vrd`.
+
+---
+
+## 2. MS SQL Server: Always On AG та FCI
+
+- **Always On Availability Groups (AG)** vs **Failover Cluster Instance (FCI)**:
+  - `AG` дає незалежні копії сховища та швидке перемикання (синхронна репліка для `RPO = 0`), `FCI` захищає рівень екземпляра на спільному сховищі (SAN / S2D).
+- **Критичні вимоги AG для 1С**:
+  - **WSFC кворум**: парне число нод (2 вузли AG) **обовʼязково** доповнюється File Share Witness або Cloud Witness, інакше при втраті одного вузла впаде весь кластер.
+  - **Рядок підключення / DNS**: на багатопідмережевих кластерах перевіряйте прапор `MultiSubnetFailover=True` або низький TTL `RegisterAllProvidersIP = 0` + `HostRecordTTL = 300`, інакше клієнт/1С довго висітиме на таймаутах перепідключення.
+  - **Синхронізація обʼєктів рівня екземпляра**: SQL-логіни (зі збереженням SID!), linked servers та **завдання SQL Server Agent** не реплікуються всередині бази автоматично — синхронізуйте їх регулярно (`dbatools` `Copy-DbaLogin` / `Copy-DbaAgentJob`) та перевіряйте у скриптах роль репліки (`sys.fn_hadr_is_primary_replica`).
+  - **`TempDB` та `RCSI` на вторинній репліці**: переконайтеся, що обсяг `TempDB` і памʼять однакові на всіх нодах AG (особливо якщо вторинна нода використовується для читання звітів).
+
+---
+
+## 3. PostgreSQL: Patroni, Streaming Replication та PgBouncer
+
+- **HA-оркестрація (Patroni + etcd/Consul)**: забезпечує автоматичний failover без split-brain. Регулярно тестуйте керований `patronictl switchover` у регламентне вікно.
+- **Критичний SRE-ризик — неактивні слоти реплікації (`pg_replication_slots`)**:
+  - Якщо репліка впала або відключена, а replication slot лишився активним/забутим (`active = false`), primary **перестає видаляти старі WAL-сегменти** і через лічені години переповнює диск та падає.
+  - **Обовʼязково** задайте запобіжник у `postgresql.conf` (PG 13+):
+    ```ini
+    max_slot_wal_keep_size = 50GB # підберіть з запасом менше вільного місця на pg_wal
+    ```
+- **Пул зʼєднань (`PgBouncer` / `Odyssey`) і 1С:Підприємство**:
+  <Aside type="caution" title="1С вимагає session pooling!">
+  Режим **`transaction` pooling** у `PgBouncer` ламає роботу 1С, оскільки платформа активно використовує тимчасові таблиці (`tt%`), підготовлені вирази (`prepared statements`) та сесійні налаштування. Для серверів застосунків 1С використовуйте **`pool_mode = session`** (або вбудоване обмеження зʼєднань у налаштуваннях кластера 1С) — для 1С пул передусім захищає PostgreSQL від шторму конектів при старті/перезапуску десятків `rphost`.
+  </Aside>
+
+---
+
+## 4. Runbook: Відновлення бази до моменту часу (PITR)
+
+<Tabs>
+<TabItem label="MS SQL Server (PITR)">
+
+<Steps>
+1. **Зафіксувати tail-log пошкодженої/поточної бази (якщо доступна)**, щоб не втратити останні хвилини до моменту інциденту:
+   ```sql
+   BACKUP LOG [Your1CBase]
+   TO DISK = N'D:\Backup\Your1CBase_tail.trn'
+   WITH NO_TRUNCATE, INIT, STATS = 5;
+   ```
+2. **Відновити останній `FULL` (з `NORECOVERY`)** у тимчасову або цільову базу:
+   ```sql
+   RESTORE DATABASE [Your1CBase_Restore]
+   FROM DISK = N'D:\Backup\Your1CBase_full.bak'
+   WITH NORECOVERY, STATS = 5,
+        MOVE 'Your1CBase' TO 'D:\SQLData\Your1CBase_Restore.mdf',
+        MOVE 'Your1CBase_log' TO 'E:\SQLLogs\Your1CBase_Restore_log.ldf';
+   ```
+3. **Накласти останній `DIFF` (якщо є) з `NORECOVERY`** та послідовно всі логи **`T-Log`** у режимі `NORECOVERY`, зупиняючись на потрібному часі в останньому файлі (`STOPAT`):
+   ```sql
+   RESTORE LOG [Your1CBase_Restore]
+   FROM DISK = N'D:\Backup\Your1CBase_log_final.trn'
+   WITH STOPAT = '2026-12-04T09:45:00', RECOVERY;
+   ```
+4. **Перевірити цілісність та запуск у 1С**: виконати `DBCC CHECKDB ([Your1CBase_Restore]) WITH NO_INFOMSGS;`, перевірити `READ_COMMITTED_SNAPSHOT` та підключення тестового контуру 1С. Заміряти фактичний **RTO**.
+</Steps>
+
+</TabItem>
+<TabItem label="PostgreSQL (`pg_probackup` / `pgBackRest`)">
+
+<Steps>
+1. **Перевірити цілісність резервних копій та WAL-архіву** до аварії (і регулярно за розкладом):
+   ```bash
+   # pgBackRest: перевірка доступності та валідності архіву
+   sudo -u postgres pgbackrest --stanza=prod1c info
+   sudo -u postgres pgbackrest --stanza=prod1c check
+
+   # pg_probackup: валідація останнього бекапа
+   sudo -u postgres pg_probackup validate -B /var/backups/pg_probackup --instance=prod1c
+   ```
+2. **Зупинити PostgreSQL на тестовому/відновлюваному вузлі та очистити порожній `PGDATA`** (ніколи не перезаписуйте живий прод без резерву!).
+3. **Виконати відновлення до конкретної мітки часу (PITR)**:
+   ```bash
+   # Приклад через pgBackRest:
+   sudo -u postgres pgbackrest --stanza=prod1c \
+     --type=time "--target=2026-12-04 09:45:00+02" \
+     --target-action=promote \
+     restore
+
+   # Приклад через pg_probackup:
+   sudo -u postgres pg_probackup restore -B /var/backups/pg_probackup --instance=prod1c \
+     --recovery-target-time="2026-12-04 09:45:00+02" \
+     --recovery-target-action=promote
+   ```
+4. **Запустити екземпляр та верифікувати**: перевірити лог PostgreSQL (`database system is ready to accept connections`), звірити `SELECT now(), pg_is_in_recovery();` (має повернути `f`) та відкрити тестову ІБ у 1С.
+</Steps>
+
+</TabItem>
+</Tabs>
+
+## Джерела
+
+- [PostgreSQL Documentation — High Availability, Load Balancing, and Replication](https://www.postgresql.org/docs/current/high-availability.html)
+- [Microsoft Learn — Always On Availability Groups](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server)
+- [pgBackRest — User Guide & Point-in-Time Recovery](https://pgbackrest.org/user-guide.html)

@@ -1,0 +1,97 @@
+---
+interface Props {
+	storageKey: string;
+	title?: string;
+}
+
+const { storageKey, title = 'Паспорт системи (фіксація ввідних перед перевірками)' } = Astro.props;
+
+const fields = [
+	{ key: 'client', label: 'Клієнт / проєкт / хост', placeholder: 'Напр., PROD-1C-01 / ТОВ «...»' },
+	{ key: 'env', label: 'Контур та модель роботи', placeholder: 'Prod / Client-Server або File' },
+	{ key: 'platform', label: 'Платформа 1С:Підприємство', placeholder: '8.3.25.1374 x64 (ПРОФ / КОРП)' },
+	{ key: 'config', label: 'Конфігурація та режим сумісності', placeholder: 'ERP 2.5 / УТП / самописна' },
+	{ key: 'dbms', label: 'СУБД та версія', placeholder: 'MS SQL 2022 CU12 / PostgreSQL 16.4' },
+	{ key: 'os', label: 'ОС та віртуалізація', placeholder: 'Windows Server 2022 / VMware' },
+	{ key: 'hardware', label: 'CPU / RAM / диски', placeholder: '16 vCPU 3.2 GHz / 128 GB / NVMe RAID10' },
+	{ key: 'scale', label: 'Розмір БД, ЖР та сеанси', placeholder: 'БД 480 GB, ЖР 12 GB, ~140 сеансів' },
+	{ key: 'backup', label: 'Останній backup / CHECKDB / restore', placeholder: 'FULL 02:00, T-Log 15m, тест OK' },
+];
+---
+
+<div class="audit-passport not-content" data-audit-passport data-passport-key={storageKey}>
+	<div class="audit-passport__header">
+		<span class="audit-checklist__title">{title}</span>
+		<button type="button" class="audit-checklist__btn" data-passport-reset>Очистити паспорт</button>
+	</div>
+	<div class="audit-passport__grid">
+		{
+			fields.map((f) => (
+				<div class="audit-passport__field">
+					<label for={`${storageKey}-${f.key}`}>{f.label}</label>
+					<input
+						id={`${storageKey}-${f.key}`}
+						type="text"
+						data-passport-field={f.key}
+						data-passport-label={f.label}
+						placeholder={f.placeholder}
+					/>
+				</div>
+			))
+		}
+	</div>
+</div>
+
+<script>
+	function initAuditPassports() {
+		document.querySelectorAll<HTMLElement>('[data-audit-passport]').forEach((container) => {
+			if (container.dataset.initialized === 'true') return;
+			container.dataset.initialized = 'true';
+
+			const key = `audit-passport:${container.dataset.passportKey ?? 'default'}`;
+			const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('[data-passport-field]'));
+			const resetBtn = container.querySelector<HTMLButtonElement>('[data-passport-reset]');
+
+			let saved: Record<string, string> = {};
+			try {
+				const raw = localStorage.getItem(key);
+				if (raw) saved = JSON.parse(raw) as Record<string, string>;
+			} catch {
+				saved = {};
+			}
+
+			inputs.forEach((input) => {
+				const fieldKey = input.dataset.passportField;
+				if (fieldKey && saved[fieldKey]) input.value = saved[fieldKey];
+				input.addEventListener('input', () => {
+					const next: Record<string, string> = {};
+					inputs.forEach((item) => {
+						const k = item.dataset.passportField;
+						if (k && item.value.trim()) next[k] = item.value.trim();
+					});
+					try {
+						localStorage.setItem(key, JSON.stringify(next));
+					} catch {
+						// Ignore storage errors.
+					}
+					document.dispatchEvent(new CustomEvent('audit-checklist:change'));
+				});
+			});
+
+			resetBtn?.addEventListener('click', () => {
+				inputs.forEach((input) => {
+					input.value = '';
+				});
+				try {
+					localStorage.removeItem(key);
+				} catch {
+					// Ignore storage errors.
+				}
+				document.dispatchEvent(new CustomEvent('audit-checklist:change'));
+			});
+		});
+	}
+
+	initAuditPassports();
+	document.addEventListener('astro:page-load', initAuditPassports);
+</script>

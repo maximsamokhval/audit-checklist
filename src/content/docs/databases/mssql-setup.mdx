@@ -1,130 +1,133 @@
 ---
-title: "MS SQL: Настройка"
-description: "Базовая и production-настройка MS SQL Server для 1С: диски 64 КБ, LPIM, IFI, память, TempDB, MAXDOP/CTFP, RCSI, Trace Flags, DAC, алерты и обслуживание"
+title: "MS SQL: Налаштування"
+description: "Production-налаштування MS SQL Server для 1С: диски 64 КБ, LPIM, IFI, памʼять, TempDB, MAXDOP/CTFP, RCSI, Query Store, модель FULL/SIMPLE, Shrink та DiskSpd"
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Чек-лист параметров экземпляра Microsoft SQL Server (2016–2022+) при вводе в эксплуатацию или аудите баз 1С:Предприятия.
+Чекліст параметрів екземпляра **Microsoft SQL Server (2016–2022+)** при введенні в експлуатацію або технологічному аудиті баз `1С:Підприємство`.
 
-## 1. Подготовка дисков и учётной записи службы
+## 1. Підготовка дисків та облікового запису служби
 
-- Разместите файлы данных (`.mdf`, `.ndf`), журналы транзакций (`.ldf`) и `TempDB` на отдельных логических/физических томах (насколько позволяет инфраструктура).
-- Размер кластера NTFS для всех томов SQL Server — **64 КБ** (подробнее в [настройке Windows](/audit-checklist/os/windows/)).
-- Выдайте учётной записи службы `MSSQLSERVER` две ключевые привилегии Windows (`secpol.msc` → Локальные политики → Назначение прав пользователя):
-  1. **Блокировка страниц в памяти (Lock Pages in Memory, LPIM)** — защищает Buffer Pool от вытеснения в файл подкачки ОС.
-  2. **Выполнение задач обслуживания тома (Instant File Initialization, IFI)** — мгновенное выделение места при создании и авторосте файлов данных (на файлы `.ldf` не распространяется).
-- Служба **SQL Server Agent** должна быть переведена в `Automatic` и запущена.
+- Розмістіть файли даних (`.mdf`, `.ndf`), журнали транзакцій (`.ldf`) і `TempDB` на окремих логічних/фізичних томах.
+- Розмір кластера NTFS для всіх томів SQL Server — **64 КБ** (перевірка без залежності від мови ОС — у [налаштуванні Windows](/audit-checklist/os/windows/#2-диски-для-бд-64-кб-та-виключення-антивіруса)).
+- Видайте обліковому запису служби `MSSQLSERVER` дві обовʼязкові привілеї Windows (`secpol.msc` → Local Policies → User Rights Assignment):
+  1. **Lock pages in memory (`LPIM`)** — захищає Buffer Pool від витіснення у файл підкачки ОС.
+  2. **Perform volume maintenance tasks (`IFI`, Instant File Initialization)** — миттєве виділення місця при створенні й авторості `.mdf`/`.ndf` і `TempDB` (на `.ldf` не поширюється).
+- Служба **SQL Server Agent** має бути в режимі `Automatic` та запущена.
 
-## 2. Память экземпляра (`Min / Max Server Memory`)
+## 2. Памʼять екземпляра (`Min / Max Server Memory`)
 
-По умолчанию `max server memory (MB)` равен `2147483647` (вся память), что приводит к голоданию ОС и свопингу.
+За замовчуванням `max server memory (MB)` дорівнює `2147483647` (уся памʼять), що призводить до голодування ОС і свопінгу.
 
-- **Правило**: оставьте ОС минимум **6–8 ГБ** (плюс память под соседние процессы, если они есть на хосте; на сервере 1С + SQL на одном хосте — рассчитывайте бюджет RAM отдельно для `rphost` и `sqlservr.exe`).
+- **Правило**: залишайте ОС мінімум **6–8 ГБ** (плюс памʼять під сусідні процеси, якщо вони є на хості; при суміщенні 1С + SQL розраховуйте бюджет RAM окремо під `rphost` і `sqlservr.exe`).
 
 ```sql
 EXEC sys.sp_configure N'show advanced options', 1;
 RECONFIGURE;
--- Пример для выделенного сервера БД с 64 ГБ RAM (56 ГБ для SQL Server):
+-- Приклад для виділеного сервера БД із 64 ГБ RAM (56 ГБ під SQL Server):
 EXEC sys.sp_configure N'min server memory (MB)', 16384;
 EXEC sys.sp_configure N'max server memory (MB)', 57344;
 RECONFIGURE;
 ```
 
-## 3. Настройка `TempDB`
+## 3. Налаштування `TempDB`
 
-Для баз 1С с включённым версионированием (`RCSI`) и временными таблицами `TempDB` несёт высокую нагрузку:
+Для баз 1С з версіонуванням (`RCSI`) і тимчасовими таблицями `TempDB` несе високе навантаження:
 
-- **Количество файлов данных**: по числу логических ядер, но начните максимум с **8 файлов** (если ядер ≤ 8 — по 1 файлу на ядро; если > 8 — 8 файлов, увеличивая только при подтверждённом `PAGELATCH_*` на `2:1:1`/`2:1:3`).
-- **Одинаковый размер**: задайте равный начальный размер и фиксированный шаг автороста (в МБ, не в процентах) для всех файлов данных.
-- **Журнал транзакций `TempDB`**: один `.ldf` файл достаточного начального размера.
+- **Кількість файлів даних**: по 1 файлу на логічне ядро до **8 файлів** (якщо ядер > 8 — почніть із 8 файлів і збільшуйте лише при підтвердженому `PAGELATCH_*` на `2:1:1`/`2:1:3`).
+- **Однаковий розмір**: задайте рівний початковий розмір та фіксований крок авторосту в МБ (`is_percent_growth = 0`) для всіх файлів даних.
+- **Журнал транзакцій `TempDB`**: один `.ldf` файл достатнього початкового розміру.
 
-## 4. Параллелизм (`MAXDOP` и `Cost Threshold for Parallelism`)
+## 4. Паралелізм (`MAXDOP` і `Cost Threshold for Parallelism`)
 
-Не оставляйте `Cost Threshold for Parallelism = 5` (по умолчанию) — лёгкие запросы 1С начинают распараллеливаться и создают лишние ожидания `CXPACKET`/`CXCONSUMER`. Рекомендуемый старт: **`Cost Threshold for Parallelism = 30–50`**.
+Не залишайте `Cost Threshold for Parallelism = 5` (дефолт) — дрібні запити 1С починають розпаралелюватись і породжують зайві очікування `CXPACKET`/`CXCONSUMER`. Рекомендований старт: **`Cost Threshold for Parallelism = 30–50`**.
 
-Ориентир по `MAXDOP` (рекомендации Microsoft, `0` оправдан только на серверах до 8 ядер с одной NUMA-нодой):
-
-| NUMA-ноды | Логические процессоры | Рекомендуемый `MAXDOP` |
+| NUMA-ноди | Логічні процесори | Рекомендований `MAXDOP` |
 | --- | --- | --- |
-| Одна | ≤ 8 | `4`, `2` или число ядер |
-| Одна | > 8 | `8` (не выше 8) |
-| Несколько | ≤ 16 на ноду | до числа ядер в одной NUMA-ноде (обычно `8` или `4`) |
-| Несколько | > 16 на ноду | половина ядер NUMA-ноды, но не выше `16` (обычно `8`) |
+| Одна | ≤ 8 | `4`, `2` або кількість ядер |
+| Одна | > 8 | `8` (не вище 8) |
+| Кілька | ≤ 16 на ноду | до числа ядер у одній NUMA-ноді (зазвичай `8` або `4`) |
+| Кілька | > 16 на ноду | половина ядер NUMA-ноди, але не вище `16` (зазвичай `8`) |
 
 ```sql
 EXEC sys.sp_configure N'show advanced options', 1;
-RECONFIGURE WITH OVERRIDE;
+RECONFIGURE;
 EXEC sys.sp_configure N'cost threshold for parallelism', 30;
-EXEC sys.sp_configure N'max degree of parallelism', 4; -- скорректируйте по таблице NUMA
-RECONFIGURE WITH OVERRIDE;
-EXEC sys.sp_configure N'show advanced options', 0;
-RECONFIGURE WITH OVERRIDE;
+EXEC sys.sp_configure N'max degree of parallelism', 4; -- скоригуйте за таблицею NUMA
+RECONFIGURE;
 ```
 
-<Aside type="caution">
-После изменения настроек параллелизма сбросьте статистику ожиданий, чтобы оценивать эффект на чистых данных:
-```sql
-DBCC SQLPERF (N'sys.dm_os_wait_stats', CLEAR);
-```
-</Aside>
+*(Зауваження: після зміни налаштувань скидайте статистику `DBCC SQLPERF (N'sys.dm_os_wait_stats', CLEAR);` **лише поза безперервним delta-моніторингом** на зразок Zabbix/Prometheus або Query Store.)*
 
-### Почему не стоит бездумно ставить `MAXDOP = 1`
+### Чому не варто сліпо ставити `MAXDOP = 1`
 
-- Неоптимальный тяжёлый отчёт, которому запретили параллельность, будет работать заметно дольше в один поток.
-- При `MAXDOP = 1` на уровне экземпляра регламентные операции обслуживания индексов также пойдут в один поток, если явно не задать `MAXDOP` в скриптах обслуживания.
-- Реструктуризация больших таблиц 1С (новый механизм) заметно ускоряется при включённом параллелизме.
-- Ожидания `CXPACKET` сами по себе не означают проблему — см. разбор в [MS SQL: Диагностика и память](/audit-checklist/databases/mssql-diagnostics/#ожидания-cxpacket-и-параллелизм).
+- Важкий звіт, якому заборонили паралельність, працюватиме помітно довше в один потік.
+- Регламентні операції обслуговування індексів і новий механізм реструктуризації великих таблиць 1С суттєво прискорюються при паралелізмі.
+- Детальніше див. [MS SQL: Діагностика і памʼять](/audit-checklist/databases/mssql-diagnostics/#очікування-cxpacket-і-паралелізм).
 
-## 5. Версионирование строк (`READ_COMMITTED_SNAPSHOT`)
+## 5. Версіонування рядків (`READ_COMMITTED_SNAPSHOT`) і Query Store
 
-Для работы 1С с управляемыми блокировками должно быть включено версионирование на уровне базы данных (`RCSI`): читатели читают согласованную версию строки из `version store` в `TempDB` и не блокируют пишущие транзакции.
+Для роботи 1С із керованими блокуваннями має бути увімкнене версіонування (`RCSI`): читачі читають узгоджену версію рядка з `version store` у `TempDB` і не блокують запис. Також у SQL Server 2016–2022+ вмикайте **Query Store** для ретроспективного аналізу регресії планів:
 
 ```sql
-SELECT name, snapshot_isolation_state_desc, is_read_committed_snapshot_on
-FROM sys.databases;
+-- Перевірка статусу RCSI, Query Store та рівня сумісності
+SELECT name, snapshot_isolation_state_desc, is_read_committed_snapshot_on,
+       is_query_store_on, compatibility_level
+FROM sys.databases
+WHERE database_id > 4;
+
+-- Увімкнення RCSI (УВАГА: WITH ROLLBACK IMMEDIATE перерве всі поточні підключення! Виконувати у сервісне вікно):
+-- ALTER DATABASE [Your1CBase] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
+
+-- Увімкнення Query Store (у SQL Server 2022+ увімкнений за замовчуванням):
+-- ALTER DATABASE [Your1CBase] SET QUERY_STORE = ON (OPERATION_MODE = READ_WRITE);
 ```
 
-Контроль объёма `TempDB` под хранилище версий:
+Контроль обсягу `TempDB` під `version store`:
 
 ```sql
 SELECT
-    SUM(version_store_reserved_page_count) * 8 AS version_store_kb,
-    SUM(user_object_reserved_page_count) * 8 AS usr_obj_kb,
-    SUM(internal_object_reserved_page_count) * 8 AS internal_obj_kb,
-    SUM(unallocated_extent_page_count) * 8 AS freespace_kb,
-    SUM(mixed_extent_page_count) * 8 AS mixedextent_kb
+    SUM(version_store_reserved_page_count) * 8 / 1024 AS version_store_mb,
+    SUM(user_object_reserved_page_count) * 8 / 1024 AS usr_obj_mb,
+    SUM(internal_object_reserved_page_count) * 8 / 1024 AS internal_obj_mb,
+    SUM(unallocated_extent_page_count) * 8 / 1024 AS freespace_mb
 FROM tempdb.sys.dm_db_file_space_usage;
 ```
 
-## 6. Флаги трассировки, DAC, `optimize for ad hoc` и ERRORLOG
+## 6. Прапори трасування, DAC, `optimize for ad hoc` та ERRORLOG
 
-- **Trace Flags** (добавляются в параметры запуска службы через SQL Server Configuration Manager как `-T3226;-T1222`):
-  - `3226` — отключает запись сообщений об успешных бэкапах в `ERRORLOG` (не засоряет лог при частых log-бэкапах).
-  - `1222` — записывает детальную диагностику взаимоблокировок (`deadlock`) в `ERRORLOG`.
-- **Удалённый DAC (Dedicated Administrator Connection)** — спасает при зависании/OOM, когда обычные подключения не проходят (`sqlcmd -S ADMIN:ИмяСервера -E`):
+- **Trace Flags** (додаються в SQL Server Configuration Manager → Startup Parameters **окремо по одному**: спочатку `-T3226`, натиснути Add, потім `-T1222`, Add):
+  - `3226` — прибирає спам про успішні бекапи з `ERRORLOG`.
+  - `1222` — записує детальний граф взаємоблокувань (`deadlock`) в `ERRORLOG`.
+- **Віддалений DAC (`Dedicated Administrator Connection`)** — рятує при зависанні/OOM (`sqlcmd -S ADMIN:ІмʼяСервера -E`):
   ```sql
-  EXEC sys.sp_configure N'remote admin connections', 1;
+  EXEC sys.sp_configure N'show advanced options', 1;
   RECONFIGURE;
-  ```
-- **Optimize for ad hoc workloads** — сохраняет в кеш планов только лёгкую заглушку при первом вызове одноразового `Adhoc`-запроса:
-  ```sql
+  EXEC sys.sp_configure N'remote admin connections', 1;
   EXEC sys.sp_configure N'optimize for ad hoc workloads', 1;
   RECONFIGURE;
   ```
-- **Количество файлов `ERRORLOG`**: увеличьте с 6 (по умолчанию) минимум до `30–99` и настройте регулярный `sp_cycle_errorlog`.
+- **Кількість файлів `ERRORLOG`**: збільште з 6 (дефолт) мінімум до `30–99` і налаштуйте регулярний `sp_cycle_errorlog`.
 
-## 7. Алерты, Database Mail и обслуживание
+## 7. Алерти, модель відновлення (`FULL`/`SIMPLE`), `Shrink` і регламенти
 
-- **SQL Server Agent Alerts**: настройте оповещения на критические уровни ошибок **severity 16–25**, а также обязательно на аппаратно-дисковые ошибки **`823`**, **`824`** и **`825`**.
-- **Обслуживание индексов, статистики и проверка целостности (`CHECKDB`)**: стандарт индустрии — [SQL Server Maintenance Solution (Ola Hallengren)](https://ola.hallengren.com/sql-server-index-and-statistics-maintenance.html).
-  - После внепланового массового пересчёта статистики (`UPDATE STATISTICS ... WITH FULLSCAN`) при разборе деградации плана не сбрасывайте кеш всего экземпляра без крайней необходимости (`DBCC FREEPROCCACHE`) — удаляйте конкретный `plan_handle` или очищайте кеш только нужной базы (`ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;`).
-- **Модель восстановления (`FULL` vs `SIMPLE`), рост `.ldf` и `Shrink`**:
-  - Интенсивность записи в журнал транзакций для обычных OLTP-операций 1С в `FULL` и `SIMPLE` практически не отличается (разница есть только для `BULK`-операций). Разница в требованиях к диску: в **`SIMPLE`** журнал работает как кольцо и усекается сам, а в **`FULL`** записи хранятся до следующего **`BACKUP LOG`** (полный бэкап базы `FULL` **не усекает** `.ldf`!).
-  - Для тестовых, архивных баз и **базы ЦУП** (где восстановление на произвольную секунду не нужно) ставьте **`SIMPLE`**, чтобы не переполнить диск журналом.
-  - После перевода продакшен-базы из `SIMPLE` в `FULL` немедленно снимите полную (`FULL`) или разностную (`DIFF`) копию для запуска цепочки логов и убедитесь, что запущено регулярное задание **`BACKUP LOG`**.
-  - Оставьте **`Auto Shrink = False`** (отключено); при экстренном раздутии `.ldf` сначала выполните `BACKUP LOG` (в `FULL`) и лишь затем разовый точечный `DBCC SHRINKFILE`, не ставя shrink в регулярное расписание.
-- **Скрипты автоматического восстановления**: избегайте включения `xp_cmdshell` в production-контурах ради чтения списка `.bak`-файлов — используйте `dbatools` (`Restore-DbaDatabase`) или PowerShell-задания агента.
+- **SQL Server Agent Alerts**: алерти на **severity 16–25** та обовʼязково на апаратно-дискові помилки **`823`**, **`824`** і **`825`**.
+- **Обслуговування індексів, статистики та `CHECKDB`**: стандарт індустрії — [Ola Hallengren SQL Server Maintenance Solution](https://ola.hallengren.com/sql-server-index-and-statistics-maintenance.html).
+  - Якщо при інциденті виконувався позаплановий перерахунок статистики (`UPDATE STATISTICS ... WITH FULLSCAN`), для скидання застарілих планів використовуйте точкове `DBCC FREEPROCCACHE(<plan_handle>);` або очищення кеша конкретної БД (`ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;`) замість глобального `DBCC FREEPROCCACHE`.
+- **Модель відновлення (`FULL` vs `SIMPLE`), ріст `.ldf` та `Shrink`**:
+  - Швидкість запису в лог транзакцій для звичайних OLTP-операцій 1С в `FULL` і `SIMPLE` практично однакова (різниця є лише для `BULK`-операцій). У **`SIMPLE`** лог працює як кільцевий буфер, а в **`FULL`** записи тримаються до наступного **`BACKUP LOG`** (`FULL`-бекап бази **не обрізає** `.ldf`!).
+  - Для тестових, архівних баз та **бази ЦУП** ставте **`SIMPLE`**.
+  - Після переведення prod-бази з `SIMPLE` у `FULL` одразу зніміть `FULL` (або `DIFF`) бекап для старту ланцюжка та запустіть регулярне завдання **`BACKUP LOG`**.
+  - Залишайте **`Auto Shrink = False`**; при аварійному розростанні `.ldf` спочатку виконайте `BACKUP LOG` (у `FULL`), і лише потім разовий точковий `DBCC SHRINKFILE`.
+- **Перевірка віку бекапів та `CHECKDB` при аудиті**:
+  ```sql
+  SELECT database_name, [type], MAX(backup_finish_date) AS last_backup
+  FROM msdb.dbo.backupset
+  GROUP BY database_name, [type]
+  ORDER BY database_name, [type];
+  ```
+- **HA та DR**: конфігурація `Always On AG` / `FCI` та runbook відновлення PITR — у розділі [HA, Failover та DR (PITR)](/audit-checklist/monitoring/ha-and-dr/#2-ms-sql-server-always-on-ag-та-fci).
 
 <div class="video-embed">
   <iframe
@@ -146,61 +149,57 @@ FROM tempdb.sys.dm_db_file_space_usage;
   ></iframe>
 </div>
 
-## 8. Справочник встроенных ролей безопасности
+## 8. Довідник вбудованих ролей безпеки
 
-При аудите прав проверьте, чтобы сервисные и пользовательские логины не имели избыточных ролей (`sysadmin`, `db_owner` там, где достаточно `db_datareader` / `db_datawriter`).
+Перевірте, щоб сервісні й прикладні логіни не мали зайвих привілеїв (`sysadmin`, `db_owner` там, де достатньо `db_datareader` / `db_datawriter`).
 
 <details>
-  <summary>Роли уровня сервера (Server-Level Roles)</summary>
+  <summary>Ролі рівня сервера (Server-Level Roles)</summary>
 
-| Роль сервера | Назначение |
+| Роль сервера | Призначення |
 | --- | --- |
-| `sysadmin` | Полный неограниченный контроль над экземпляром SQL Server |
-| `securityadmin` | Управление логинами и разрешениями на уровне сервера |
-| `serveradmin` | Изменение серверной конфигурации (`sp_configure`) и остановка службы |
-| `processadmin` | Управление выполняемыми процессами (`KILL`) |
-| `setupadmin` | Управление связанными серверами (Linked Servers) |
-| `bulkadmin` | Выполнение операций массового импорта (`BULK INSERT`) |
-| `diskadmin` | Управление файлами дисков |
-| `dbcreator` | Создание, изменение и удаление баз данных |
-| `public` | Базовая роль по умолчанию для всех логинов |
+| `sysadmin` | Повний необмежений контроль над екземпляром SQL Server |
+| `securityadmin` | Керування логінами та дозволами на рівні сервера |
+| `serveradmin` | Зміна серверної конфігурації (`sp_configure`) і зупинка служби |
+| `processadmin` | Керування виконуваними процесами (`KILL`) |
+| `setupadmin` | Керування повʼязаними серверами (Linked Servers) |
+| `bulkadmin` | Операції масового імпорту (`BULK INSERT`) |
+| `diskadmin` | Керування файлами дисків |
+| `dbcreator` | Створення, зміна й видалення баз даних |
+| `public` | Базова роль за замовчуванням для всіх логінів |
 
 </details>
 
 <details>
-  <summary>Роли уровня базы данных (Database-Level Roles)</summary>
+  <summary>Ролі рівня бази даних (Database-Level Roles)</summary>
 
-| Роль базы | Назначение |
+| Роль бази | Призначення |
 | --- | --- |
-| `db_owner` | Полные права на настройку, обслуживание и удаление базы |
-| `db_securityadmin` | Управление членством в пользовательских ролях и правами |
-| `db_accessadmin` | Добавление и удаление доступа к базе для логинов и групп |
-| `db_backupoperator` | Создание резервных копий базы данных |
-| `db_ddladmin` | Выполнение любых DDL-команд (`CREATE`/`ALTER`/`DROP`) |
-| `db_datawriter` | Добавление, изменение и удаление данных во всех пользовательских таблицах |
-| `db_datareader` | Чтение всех данных из пользовательских таблиц и представлений |
-| `db_denydatawriter` | Запрет модификации данных в пользовательских таблицах |
-| `db_denydatareader` | Запрет чтения данных в пользовательских таблицах |
+| `db_owner` | Повні права на налаштування, обслуговування та видалення бази |
+| `db_securityadmin` | Керування членством у ролях та правами |
+| `db_accessadmin` | Додавання й видалення доступу до бази |
+| `db_backupoperator` | Створення резервних копій бази |
+| `db_ddladmin` | Виконання будь-яких DDL-команд (`CREATE`/`ALTER`/`DROP`) |
+| `db_datawriter` | Додавання, зміна й видалення даних у всіх таблицях |
+| `db_datareader` | Читання всіх даних із користувацьких таблиць |
+| `db_denydatawriter` | Заборона модифікації даних |
+| `db_denydatareader` | Заборона читання даних |
 
 </details>
 
-## 9. Тестирование подсистемы хранения (`DiskSpd`)
+## 9. Тестування підсистеми зберігання (`DiskSpd`)
 
-Для замера реальных IOPS и latency дисков до ввода сервера в прод используйте официальную утилиту Microsoft [DiskSpd](https://github.com/microsoft/diskspd) (пример синтетического OLTP-профиля с 8 КБ блоками, 75% чтение / 25% запись):
+Для заміру реальних IOPS та latency дисків до вводу в продакшен використовуйте [Microsoft DiskSpd](https://github.com/microsoft/diskspd) (OLTP-профіль 8 КБ, 75% читання / 25% запис):
 
 ```cmd
-diskspd -b8K -d180 -Sh -L -o32 -t6 -r -w25 -c15G -v D:\TempBench\IO1.dat D:\TempBench\IO2.dat > resultfile.txt
+diskspd -b8K -d180 -Sh -L -o32 -t6 -r -w25 -c15G -v D:\TempBench\IO1.dat D:\TempBench\IO2.dat > D:\TempBench\resultfile.txt
 ```
 
-*(Параметр `-w` задаёт долю операций записи в процентах; проверяйте, что целевой том не содержит живых рабочих файлов и имеет достаточно места под тестовые файлы `-c15G`. Устаревшая утилита `SQLIO` снята с поддержки Microsoft — в современных аудитах используйте `DiskSpd`; в средах виртуализации и СХД дополнительно проверяйте отсутствие динамического перераспределения IOPS и «шумных соседей».)*
+*(Застаріла утиліта `SQLIO` знята з підтримки Microsoft — використовуйте `DiskSpd`; переконайтесь, що на цільовому томі достатньо місця під `-c15G`. На віртуалізації та СХД перевіряйте відсутність динамічного перерозподілу IOPS і «галасливих сусідів».)*
 
-## Источники
+## Джерела
 
-- [ИТС — Настройки Microsoft SQL Server для работы с 1С:Предприятием](https://its.1c.ru/db/metod8dev/content/5904/hdoc)
-- [ИТС — Регламентные операции на уровне СУБД для MS SQL Server](https://its.1c.ru/db/metod8dev/content/5837/hdoc)
-- [Microsoft Learn — Server-Level Roles](https://learn.microsoft.com/ru-ru/sql/relational-databases/security/authentication-access/server-level-roles?view=sql-server-ver16)
-- [Microsoft Learn — Database-Level Roles](https://learn.microsoft.com/ru-ru/sql/relational-databases/security/authentication-access/database-level-roles?view=sql-server-ver16)
-- [Microsoft Learn — Database Instant File Initialization](https://learn.microsoft.com/en-us/sql/relational-databases/databases/database-instant-file-initialization?view=sql-server-ver16)
-- [Microsoft Learn — Рекомендации по Query Store](https://learn.microsoft.com/ru-ru/sql/relational-databases/performance/best-practice-with-the-query-store?view=sql-server-ver16)
-- [YPermitin — Служебная база обслуживания и мониторинга](https://github.com/YPermitin/SQLServerTools/tree/master/SQL-Server-Maintenance/Service-Database)
-- [gilev.ru — Версионирование в MS SQL для 1С](https://www.gilev.ru/snapshot1c/)
+- [ИТС — Настройки Microsoft SQL Server для работы с 1С](https://its.1c.ru/db/metod8dev/content/5904/hdoc)
+- [ИТС — Регламентные операции на уровне СУБД MS SQL](https://its.1c.ru/db/metod8dev/content/5837/hdoc)
+- [Microsoft Learn — Server-Level & Database-Level Roles](https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles?view=sql-server-ver16)
+- [Microsoft Learn — Query Store Best Practices](https://learn.microsoft.com/en-us/sql/relational-databases/performance/best-practice-with-the-query-store?view=sql-server-ver16)

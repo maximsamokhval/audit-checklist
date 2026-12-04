@@ -1,111 +1,146 @@
 ---
-title: "Linux (1С и PostgreSQL)"
-description: "Аудит и базовая настройка Linux-серверов под кластер 1С:Предприятия и PostgreSQL: локали, systemd, sysctl, THP, HugePages и диагностика"
+title: "Linux (1С та PostgreSQL)"
+description: "Аудит і налаштування Linux для кластера 1С та PostgreSQL: локалі, /etc/hosts, MALLOC_ARENA_MAX, шрифти, systemd, sysctl, THP, HugePages, fio та systemd-coredump"
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Для современных production-инсталляций 1С и PostgreSQL на базе Linux (Debian / Ubuntu / Astra / ALT / RHEL-семейство) критичны настройки памяти, ввода-вывода и локалей.
+Для production-інсталяцій 1С та PostgreSQL на базі Linux (Debian / Ubuntu / Astra / ALT / RHEL-сімейство) критичні налаштування памʼяті, I/O-планувальника, локалей, шрифтів та коректного визначення хоста.
 
-## 1. Локали и установка платформы 1С
+## 1. Локалі, `/etc/hosts`, шрифти та служби 1С
 
-Перед установкой или обновлением сервера 1С убедитесь, что настроена требуемая локаль (обычно `ru_RU.UTF-8` / `en_US.UTF-8`):
+1. **Локаль і синхронізація часу (`chrony`)**:
+   ```bash
+   locale
+   chronyc tracking || timedatectl status
+   ```
+   Часовий зсув (skew) між вузлами 1С і СУБД має бути < **50–100 мс**, інакше неможливо точно зіставляти ТЖ із логами БД.
 
-```bash
-# Debian / Ubuntu
-sudo dpkg-reconfigure locales
-locale
-```
+2. **Пастка `127.0.1.1` у `/etc/hosts` (Debian / Ubuntu)**:
+   - Переконайтеся, що імʼя сервера в `/etc/hosts` не привʼязане до loopback `127.0.1.1`, інакше процеси кластера (`ragent`/`rmngr`/`rphost`) при зверненні за hostname на багатосерверному стенді намагатимуться зʼєднатися із самим собою. Пропишіть реальний статичний IP вузла.
 
-Пример установки дистрибутива сервера / веб-модулей 1С в `/opt/1cv8/`:
+3. **Шрифти для друкованих форм (PDF / Excel)**:
+   - У серверному режимі 1С на Linux макети формуються на боці сервера; при відсутності стандартних шрифтів табличні документи «пливуть» або зростає навантаження на перерахунок ширини. Встановіть `fontconfig` та пакет сумісних шрифтів (`fonts-liberation` або MS Core Fonts) і оновіть кеш `fc-cache -fv`.
 
-```bash
-tar -xvf setup-full-8.3.xx.xxxx-x86_64.tar.gz -C /opt
-cd /opt
-sudo ./setup-full-8.3.xx.xxxx-x86_64.run
-```
+4. **Встановлення платформи та веб-розширень**:
+   ```bash
+   # Автономне встановлення без зависання GUI по SSH:
+   sudo ./setup-full-8.3.xx.xxxx-x86_64.run --mode unattended --enable-components server,ws
 
-После установки или обновления веб-расширений перезапустите веб-сервер (например, Apache):
+   # Після оновлення веб-модулів (Debian/Ubuntu: apache2; RHEL/ALT: httpd):
+   sudo systemctl restart apache2 || sudo systemctl restart httpd
 
-```bash
-sudo systemctl restart apache2
-```
+   # Перевірка стану служб і чи не увімкнений -debug на проді:
+   systemctl status 'srv1cv8*' postgresql
+   ps -ef | grep -E 'ragent|rphost' | grep -- '-debug'
+   ```
 
-Проверка состояния служб кластера 1С и PostgreSQL:
+5. **Боротьба з фрагментацією памʼяті `rphost` (`MALLOC_ARENA_MAX`)**:
+   - На багатовузьких/багатоядерних Linux-серверах стандартний алокатор `glibc` створює до `8 × CPU` арен памʼяті, через що RSS процесу `rphost` може зростати кратно. Додайте в unit-файл служби 1С:
+     ```ini
+     Environment="MALLOC_ARENA_MAX=2"
+     ```
+   - За високих вимог до памʼяті розглядають підключення `jemalloc` (після тестування на цільовому релізі платформи 1С).
 
-```bash
-systemctl status 'srv1cv8*' postgresql
-journalctl -u 'srv1cv8*' -n 100 --no-pager
-```
+<Aside type="caution" title="Коректний override у systemd (без wildcard *)">
+`systemd` **не розкриває символ `*`** у шляхах каталогів `.service.d/` (приклад `/etc/systemd/system/srv1cv8*.service.d/override.conf` не працюватиме!). Задавайте ліміти (`LimitNOFILE=65536`, `MALLOC_ARENA_MAX=2`) через `systemctl edit <точне_імʼя_юніта>` або у конкретному каталозі на зразок `/etc/systemd/system/srv1cv8-8.3.25.1374@default.service.d/override.conf`, після чого виконайте `sudo systemctl daemon-reload && sudo systemctl restart <unit>`.
+</Aside>
 
-## 2. Тюнинг ядра и памяти (`sysctl` и THP)
+## 2. Тюнінг ядра, THP та HugePages
 
-### Отключение Transparent Huge Pages (THP)
+### Вимкнення Transparent Huge Pages (THP)
 
-Для PostgreSQL и нагруженных СУБД динамическое укрупнение страниц (THP) вызывает микролаги при аллокации памяти. Проверьте статус:
+Для PostgreSQL динамічне укрупнення сторінок (THP) створює мікролаги алокації. Перевірте, щоб було виставлено `[never]` (через параметр ядра `transparent_hugepage=never` у GRUB або systemd-юніт):
 
 ```bash
 cat /sys/kernel/mm/transparent_hugepage/enabled
 cat /sys/kernel/mm/transparent_hugepage/defrag
 ```
 
-Рекомендуется выставить `[never]` (через systemd unit или параметры ядра `transparent_hugepage=never`).
+### Налаштування явних HugePages (для PostgreSQL)
 
-### Настройка явных HugePages (для PostgreSQL)
-
-Явные HugePages снижают накладные расходы на таблицу страниц (page table) при больших объёмах `shared_buffers` и защищают общую память от свопа. Расчёт числа страниц (размер страницы обычно 2 МБ):
+Явні `HugePages` зменшують розмір page table при великих обсягах `shared_buffers` і захищають спільну памʼять від свопу. Універсальне визначення `VmPeak` (працює і на Debian/Ubuntu, і на RHEL/Postgres Pro):
 
 ```bash
-# Узнать VmPeak после запуска PostgreSQL
-grep ^VmPeak /proc/$(head -1 /var/lib/postgresql/*/main/postmaster.pid)/status
-# Размер одной страницы Hugepage
+# Знайти PID головного процесу postmaster/postgres і переглянути VmPeak:
+PG_PID=$(pgrep -u postgres -o -x postgres || pgrep -u postgres -o -x postmaster)
+grep ^VmPeak /proc/${PG_PID}/status
 grep Hugepagesize /proc/meminfo
 ```
 
-Задайте `vm.nr_hugepages` в `/etc/sysctl.d/99-postgres.conf` (с небольшим запасом +5–10%) и `huge_pages = try` (или `on`) в `postgresql.conf`.
+Задайте `vm.nr_hugepages` (із запасом +5–10%) у `/etc/sysctl.d/99-postgres.conf` та `huge_pages = on` (або `try` з обовʼязковою перевіркою) у `postgresql.conf`. **Після запуску PostgreSQL обовʼязково перевірте**, що сторінки реально спожито, інакше зарезервована памʼять простоюватиме:
 
-### Параметры `sysctl` для сервера БД и 1С
+```bash
+grep -E 'HugePages_Total|HugePages_Free' /proc/meminfo
+```
+
+### Параметри `sysctl`, монтування та планувальник I/O
 
 ```ini
 # /etc/sysctl.d/99-1c-db.conf
 vm.swappiness = 1
 vm.dirty_background_ratio = 3
 vm.dirty_ratio = 10
-# Для серверов БД с большим объёмом RAM (>64 ГБ) лучше задавать абсолютные байты:
+# Для серверів БД із >64 ГБ RAM краще задавати абсолютні значення в байтах:
 # vm.dirty_background_bytes = 67108864
 # vm.dirty_bytes = 536870912
 
-# Для PostgreSQL без свопа при строгом контроле памяти:
+# Для виділеного PostgreSQL без свопа при жорсткому контролі OOM:
 # vm.overcommit_memory = 2
 # vm.overcommit_ratio = 80
 
-# Сетевой буфер и очередь сокетов
+# Мережевий стек
 net.core.somaxconn = 4096
 net.ipv4.tcp_max_syn_backlog = 4096
 ```
 
-Применить без перезагрузки: `sudo sysctl --system`.
+Застосування без перезавантаження: `sudo sysctl --system`.
 
-<Aside type="note" title="Лимиты открытых файлов (nofile)">
-Для служб `srv1cv8` и `postgresql` проверьте лимит дескрипторов через `ulimit -n` или `LimitNOFILE=65536` в systemd override (`/etc/systemd/system/srv1cv8*.service.d/override.conf`).
-</Aside>
+- **Опції монтування та I/O-планувальник**: для томів `PGDATA` і `pg_wal` (та каталогу кластера 1С) рекомендується файлова система `ext4` або `xfs` з опцією монтування `noatime`, а для NVMe / віртуальних дисків — планувальник `none` (або `mq-deadline` для SAS/RAID).
 
-## 3. Быстрая диагностика на Linux
+## 3. Швидка діагностика, мережа, дампи та тест `fio`
 
-| Задача | Команда |
+| Завдання | Команда |
 | --- | --- |
-| Нагрузка CPU / swap / I/O в реальном времени | `vmstat 1` |
-| Задержки и очередь по каждому диску | `iostat -xz 1` |
-| CPU и I/O по процессам (`rphost`, `postgres`) | `pidstat -dru 1` |
-| Потребление памяти и кешей ОС | `free -h` и `cat /proc/meminfo \| grep -E 'MemAvailable\|Dirty\|HugePages'` |
-| Сетевые сокеты и очереди | `ss -s` и `ss -tulnp` |
-| Проверка активных OOM-kill | `dmesg -T \| grep -iE 'oom\|killed process'` |
-| Проверка маршрута (≤ 1 хопа) и обрывов с меткой времени | `tracepath <IP_СУБД>` и `ping -D -i 0.1 -s 1024 <IP_СУБД>` |
+| CPU / swap / I/O у реальному часі | `vmstat 1` |
+| Затримки та черга по кожному диску | `iostat -xz 1` |
+| CPU та I/O по процесах (`rphost`, `postgres`) | `pidstat -dru 1` |
+| Памʼять, page cache та PSI | `free -h && head -n 5 /proc/pressure/*` |
+| Мережеві сокети та перевірка OOM-kill | `ss -s` і `dmesg -T \| grep -iE 'oom\|killed process'` |
+| Маршрут (≤ 1 хопа) і пінг без фрагментації | `tracepath <IP_СУБД>` і `ping -c 100 -s 1400 -M do <IP_СУБД>` |
 
-Для пакетного снятия профиля нагрузки без графических агентов (например, за 2 часа с шагом 15 сек) можно сохранить вывод `vmstat` в файл:
+Пакетний збір профілю навантаження (на 2 години з інтервалом 15 с та мітками часу `-t`):
 
 ```bash
-vmstat -n 15 480 > StatResult.txt
+vmstat -n -t 15 480 > StatResult.txt
 ```
 
-Первую строку после заголовка удалите (это усреднённая статистика с момента загрузки ОС), а по остальным проверьте пороги: **`si`** среднее ≈ 0 (пик ≤ 20 — нехватка RAM), **`us`** ≤ 70%, **`sy`** ≤ 35%, **`r`** (очередь к CPU) ≤ `2 × число ядер`, **`b`** (очередь к I/O) не растёт устойчиво выше пропускной способности параллельных дисков.
+Перший рядок після заголовка видаліть (це середні показники з моменту старту ОС). Враховуйте, що в `vmstat` колонки `si` і `so` виводяться в **КБ/с** (не в `Pages/sec`): у нормі обидві **`≈ 0`**, тривожно при стійкому > 0 та падінні `MemAvailable`; **`us` ≤ 70%**, **`sy` ≤ 35%**, **`r`** ≤ `2 × vCPU`, **`b`** не тримає сталу чергу до дисків.
+
+### Тест дискової підсистеми через `fio` (аналог `DiskSpd`)
+
+Перевірка випадкового OLTP-навантаження 8 КБ (75% читання / 25% запису, `O_DIRECT`) на порожньому тестовому каталозі `/mnt/dbtest` **до** запуску в продакшен:
+
+```bash
+fio --name=1c-oltp-test --directory=/mnt/dbtest --size=10G --bs=8k \
+    --rw=randrw --rwmixread=75 --ioengine=libaio --iodepth=32 --numjobs=4 \
+    --direct=1 --runtime=120 --group_reporting
+```
+
+### Перехоплення падінь `rphost` на Linux (`systemd-coredump`)
+
+На Linux директива `<dump>` у `logcfg.xml` не створює Windows-мінідампи — збір крашів налаштовується через ОС:
+
+```bash
+# Перевірити поточний обробник core dumps і список зафіксованих падінь:
+cat /proc/sys/kernel/core_pattern
+coredumpctl list 2>/dev/null || true
+
+# У systemd unit для цільового сервісу 1С додайте: LimitCORE=infinity
+# Якщо використовується ручний каталог поза systemd-coredump — перевірте вільне місце на розділі!
+```
+
+## Джерела
+
+- [ИТС — Настройка ОС Linux для работы сервера 1С](https://its.1c.ru/db/metod8dev)
+- [PostgreSQL Documentation — Kernel Resources & Huge Pages](https://www.postgresql.org/docs/current/kernel-resources.html)

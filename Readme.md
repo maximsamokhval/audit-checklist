@@ -1,22 +1,22 @@
-# Чек-лист аудита и настройки 1С / SQL
+# Чекліст аудиту, SRE та налаштування 1С / СУБД
 
 ![Stars](https://img.shields.io/github/stars/maximsamokhval/audit-checklist?style=for-the-badge)
 ![Forks](https://img.shields.io/github/forks/maximsamokhval/audit-checklist?style=for-the-badge)
 [![Telegram](https://img.shields.io/badge/telegram-channel-blue.svg?style=for-the-badge)](https://t.me/+ZDmy_3OgSfswMDJi)
 ![Last Commit](https://img.shields.io/github/last-commit/maximsamokhval/audit-checklist?style=for-the-badge)
 
-Сайт документации: [maximsamokhval.github.io/audit-checklist](https://maximsamokhval.github.io/audit-checklist/)
+Сайт документації (українською мовою): [maximsamokhval.github.io/audit-checklist](https://maximsamokhval.github.io/audit-checklist/)
 
-Репозиторий-агрегатор практических чеклистов, SQL-скриптов и справочных материалов для аудита и настройки production-окружения 1С:Предприятия, ОС и СУБД (MS SQL Server / PostgreSQL).
+Репозиторій-агрегатор практичних чеклістів (з інтерактивним паспортом системи й експортом зведеного Markdown-звіту), SQL/CLI-скриптів та SRE runbook-ів для аудиту й налаштування production-окруження 1С:Підприємство, ОС (Windows/Linux) та СУБД (MS SQL Server / PostgreSQL).
 
-## Локальный запуск (Astro Starlight)
+## Локальний запуск (Astro Starlight)
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Сборка production-версии и проверка внутренних ссылок:
+Збірка production-версії та перевірка внутрішніх посилань і якорів:
 
 ```bash
 npm run build
@@ -24,12 +24,11 @@ npm run check
 npm run preview
 ```
 
-## Разделы справочника
+## Розділи довідника
 
-- **Чек-листы и расследования**: сбор вводных и 30-минутный экспресс-аудит (включая APDEX и критичные ошибки), ввод в продакшен, аварийные runbook-и (OOM / блокировки).
-- **Операционная система**: Windows Server (питание, 64 КБ, сеть, `ping -l 50000` / `hrping`, ProcDump, PerfMon) и Linux (`sysctl`, HugePages, `vmstat`).
-- **1С:Предприятие**: кластер, службы, аудит запросов/кода/RLS и транзакций, безопасность (`swpuser.ini`, веб-публикации, восстановление).
-- **Базы данных**: настройка и диагностика MS SQL Server (включая 5-фазный аудит памяти и Query Store) и PostgreSQL (`pg_stat_statements`, `autovacuum`, `pg_stat_checkpointer`).
-- **Технологический журнал**: шаблоны `logcfg.xml` под MS SQL и PostgreSQL, разбор и связка с `dbpid`, справочник событий и свойств.
-- **Мониторинг и метрики**: пороговые значения счётчиков, Zabbix, Prometheus/Grafana и `sp_WhoIsActive`.
-
+- **Чеклісти та розслідування**: 5-хвилинна паспортизація + 30-хвилинний експрес-аудит (APDEX, критичні помилки, єдиний експорт звіту), ввід у продакшен (Windows, Linux, 1С, MS SQL, PostgreSQL) та аварійні runbook-и (OOM, блокування, зависання `rphost`, аварії PG, переповнення `T-Log`/`TempDB`).
+- **Операційна система**: Windows Server (живлення, 64 KB, мережа TCP/AFD, `ping`/`hrping`, ProcDump, PerfMon) і Linux (`sysctl`, `HugePages`, `MALLOC_ARENA_MAX`, `fio`, `systemd-coredump`, `vmstat`).
+- **1С:Підприємство**: кластер `ragent`/`rmngr`/`rphost`, шпаргалка CLI `rac`, аудит запитів/коду/RLS та транзакцій, `swpuser.ini`, веб-публікації й аварійне відновлення.
+- **Бази даних**: налаштування та діагностика MS SQL Server (5-фазний аудит RAM, PLE, `LOB_DATA` Buffer Pool, Query Store) і PostgreSQL (`max_locks_per_transaction`, `jit=off`, `autovacuum`, `pg_stat_statements`, `bloat`, `pg_blocking_pids`, XID wraparound).
+- **Технологічний журнал**: шаблони `logcfg.xml` для MS SQL і PostgreSQL, дампи, аналіз `dbpid`, тривалість транзакцій за ЖР, довідник подій і властивостей.
+- **SRE, HA/DR та моніторинг**: порогові метрики Windows/Linux/MS SQL/PostgreSQL/`rac`, модель SLI/SLO й Error Budget, архітектури HA (кластер 1С, Always On AG, Patroni + `PgBouncer`) та runbook-и PITR-відновлення.

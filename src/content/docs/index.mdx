@@ -1,74 +1,74 @@
 ---
-title: "Главная"
-description: "Полевой справочник, интерактивные чеклисты и runbook-и для аудита и настройки production-окружения 1С:Предприятия, MS SQL Server, PostgreSQL, Windows и Linux"
+title: "Головна"
+description: "Польовий довідник, інтерактивні чеклісти й runbook-и для аудиту, SRE та налаштування production-середовища 1С:Підприємство, MS SQL Server, PostgreSQL, Windows і Linux"
 template: splash
 hero:
-  title: "Аудит и настройка 1С, СУБД и ОС"
-  tagline: "Полевой справочник инженера: интерактивные чеклисты, проверенные SQL-скрипты, шаблоны logcfg.xml и runbook-и разбора инцидентов."
+  title: "Аудит, SRE та налаштування 1С, СУБД і ОС"
+  tagline: "Польовий довідник інженера та аудитора: інтерактивні чеклісти з паспортизацією й експортом звітів українською, перевірені SQL/CLI-скрипти, шаблони logcfg.xml, HA/DR та runbook-и розбору інцидентів."
   actions:
-    - text: Начать экспресс-аудит
+    - text: Почати експрес-аудит
       link: /audit-checklist/checklists/express-audit/
       icon: right-arrow
-    - text: Аварийный triage (Runbooks)
+    - text: Аварійний triage (Runbooks)
       link: /audit-checklist/checklists/incident-triage/
       variant: secondary
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-## Навигация по слоям инфраструктуры
+## Навігація шарами інфраструктури
 
 <CardGrid>
   <LinkCard
-    title="Экспресс-аудит сервера"
-    description="Сквозной 30-минутный чеклист: сбор вводных, сеть, ОС, 1С, СУБД, APDEX и экспорт отчёта в Markdown."
+    title="Експрес-аудит сервера"
+    description="Наскрізний 30-хвилинний чекліст: паспорт системи, мережа, ОС, rac, 1С, СУБД, APDEX і єдиний звіт у Markdown."
     href="/audit-checklist/checklists/express-audit/"
   />
   <LinkCard
-    title="Чек-лист ввода в продакшен"
-    description="Полная приёмка новых серверов Windows, кластера 1С, MS SQL Server и мониторинга."
+    title="Чекліст вводу в продакшен"
+    description="Повне приймання нових серверів: Windows, Linux, кластер 1С, MS SQL Server, PostgreSQL та моніторинг."
     href="/audit-checklist/checklists/production-readiness/"
   />
   <LinkCard
-    title="1С:Предприятие"
-    description="Кластер rphost, лицензии ПРОФ/КОРП, аудит запросов, RLS, транзакций, swpuser.ini и веб-публикации."
+    title="1С: кластер, код, запити й RLS"
+    description="Параметри rphost, CLI rac, ліцензії ПРОФ/КОРП, правила запитів, антипаттерни транзакцій і SDBL-пастка стека."
     href="/audit-checklist/platform-1c/cluster-and-services/"
   />
   <LinkCard
-    title="ОС: Windows и Linux"
-    description="Электропитание, 64 KB кластер NTFS, сеть TCP/AFD, IPv4/IPv6, PerfMon PID, sysctl и hugepages."
+    title="ОС: Windows та Linux"
+    description="Живлення, 64 KB NTFS, мережа TCP/AFD, ping/hrping, ProcDump, sysctl, HugePages, MALLOC_ARENA_MAX, fio та systemd-coredump."
     href="/audit-checklist/os/windows/"
   />
   <LinkCard
     title="MS SQL Server"
-    description="LPIM, IFI, TempDB, MAXDOP, Trace Flags, Query Store, 5-фазный аудит памяти и анализ PLE."
+    description="LPIM, IFI, TempDB, MAXDOP/CTFP, RCSI, Query Store, 5-фазний аудит RAM, Buffer Pool/PLE та відновлення."
     href="/audit-checklist/databases/mssql-setup/"
   />
   <LinkCard
     title="PostgreSQL"
-    description="Конфигурация postgresql.conf под Linux/Windows, autovacuum, pg_stat_statements и диагностика."
+    description="Тюнінг postgresql.conf під 1С (max_locks_per_transaction, jit=off, autovacuum), pg_stat_statements, bloat і pg_blocking_pids."
     href="/audit-checklist/databases/postgresql-setup/"
   />
   <LinkCard
-    title="Технологический журнал"
-    description="Готовые шаблоны logcfg.xml для MS SQL и PostgreSQL, связка dbpid с СУБД и справочник событий."
+    title="Технологічний журнал"
+    description="Готові шаблони logcfg.xml для MS SQL і PostgreSQL, дампи, звʼязка dbpid з СУБД і тривалість транзакцій за ЖР."
     href="/audit-checklist/tech-journal/configs/"
   />
   <LinkCard
-    title="Мониторинг и метрики"
-    description="Пороговые значения счётчиков Windows, 1С, MS SQL и PostgreSQL, Zabbix и sp_WhoIsActive."
-    href="/audit-checklist/monitoring/metrics-and-tools/"
+    title="SRE: метрики, SLO та HA/DR"
+    description="Порогові лічильники Windows/Linux/MS SQL/PG/rac, SLI/SLO й Error Budget, Always On AG, Patroni, PgBouncer і PITR."
+    href="/audit-checklist/monitoring/ha-and-dr/"
   />
 </CardGrid>
 
-## Базовая методика расследования
+## Базова методика розслідувань
 
-Официальный перечень данных для сбора при технологических проблемах: [ИТС — Данные для расследования проблем](https://its.1c.ru/db/metod8dev#content:6005:hdoc).
+Офіційний перелік даних для збору при технологічних проблемах 1С: [ИТС — Данные для расследования проблем](https://its.1c.ru/db/metod8dev#content:6005:hdoc).
 
 <div class="video-embed">
   <iframe
     src="https://www.youtube.com/embed/videoseries?list=PLLbbYbSDiWveSmG0dDKj_D5tVysv32mI6"
-    title="Плейлист: Технологические вопросы и производительность 1С"
+    title="Плейлист: Технологічні питання та продуктивність 1С"
     loading="lazy"
     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
     allowfullscreen
