@@ -235,10 +235,11 @@ import AuditReportBar from '../../../components/AuditReportBar.astro';
     },
     {
       id: "sql-alerts-mail",
-      title: "Налаштовано Database Mail, Fail-safe Operator та Alerts на severity 16–25, помилки 823/824/825 і збої Job",
+      title: "Налаштовано Database Mail, Fail-safe Operator та Alerts на severity 16–25, помилки 823/824/825/832 і збої Job",
       severity: "critical",
-      detail: "Коди 823/824/825 сигналізують про апаратний або дисковий збій — алерт має надходити миттєво; оператор привʼязаний також до падіння Maintenance Plans.",
-      norm: "Тестовий лист DBMail доставлено, Fail-safe Operator і алерти активні"
+      detail: "Коди 823/824/825/832 сигналізують про апаратний збій диска або памʼяті — алерт має надходити миттєво; оператор привʼязаний також до падіння Maintenance Plans та бекапів.",
+      command: "SELECT name, value_in_use FROM sys.configurations WHERE name = N'Database Mail XPs';\nSELECT a.name, a.severity, a.message_id, a.enabled, o.name AS operator_name FROM msdb.dbo.sysalerts a LEFT JOIN msdb.dbo.sysnotifications n ON a.id=n.alert_id LEFT JOIN msdb.dbo.sysoperators o ON n.operator_id=o.id;",
+      norm: "Database Mail XPs = 1; тестовий лист DBMail доставлено; алерти 823/824/825/832 і 19–25 активні з Operator"
     },
     {
       id: "sql-maintenance-ha",

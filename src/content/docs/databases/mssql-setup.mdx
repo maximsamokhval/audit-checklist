@@ -3,7 +3,7 @@ title: "MS SQL: Налаштування"
 description: "Production-налаштування MS SQL Server для 1С: диски 64 КБ, LPIM, IFI, памʼять, TempDB, MAXDOP/CTFP, RCSI, Query Store, модель FULL/SIMPLE, Shrink та DiskSpd"
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Чекліст параметрів екземпляра **Microsoft SQL Server (2016–2022+)** при введенні в експлуатацію або технологічному аудиті баз `1С:Підприємство`.
 
@@ -134,9 +134,192 @@ FROM tempdb.sys.dm_db_file_space_usage;
 - **Глобальні `-T1211` / `-T1224`** *(заборона ескалації блокувань)*: не вмикайте профілактично — мільйони дрібних блокувань здатні вичерпати памʼять Lock Manager до OOM і покласти екземпляр.
 </Aside>
 
-## 7. Алерти, модель відновлення (`FULL`/`SIMPLE`), VLF та регламенти
+## 7. Database Mail (`dmail`), Fail-safe Operator та системні алерти
 
-- **SQL Server Agent Alerts та Fail-safe Operator**: створіть **Database Mail** і **Operator** та привʼяжіть його в *SQL Server Agent → Properties → Alert System* як **Fail-safe operator**. Налаштуйте сповіщення на **severity 16–25**, помилки **`823`**, **`824`**, **`825`**, а також на **падіння завдань обслуговування й резервного копіювання**.
+За методологією [Red9 Installation](https://red9.com/blog/sql-server-installation-checklist/) та [Health Check Checklist](https://red9.com/blog/sql-server-database-health-check-checklist/) без налаштованого **Database Mail** і сповіщень SQL Server Agent критичні збої диска (`823`, `824`, `825`, `832`) або високі severity **16–25** роками лишаються непоміченими у Windows Event Log / `ERRORLOG`.
+
+<Tabs>
+<TabItem label="1. Database Mail та Operator">
+
+```sql
+-- 1. Увімкнути Database Mail XPs
+EXEC sys.sp_configure N'show advanced options', 1;
+RECONFIGURE;
+EXEC sys.sp_configure N'Database Mail XPs', 1;
+RECONFIGURE;
+GO
+
+-- 2. Створити SMTP-акаунт і профіль Database Mail (замініть параметри SMTP та email)
+EXECUTE msdb.dbo.sysmail_add_account_sp
+    @account_name = N'SQLAlertsAccount',
+    @description = N'Алерти MS SQL Server для DBA/SRE',
+    @email_address = N'sql-alerts@company.com',
+    @display_name = N'MS SQL Alerts (PROD)',
+    @mailserver_name = N'smtp.company.com',
+    @port = 587,
+    @enable_ssl = 1,
+    @username = N'sql-alerts@company.com',
+    @password = N'<STRONG_SMTP_PASSWORD>';
+
+EXECUTE msdb.dbo.sysmail_add_profile_sp
+    @profile_name = N'DBA Alerts Profile',
+    @description = N'Профіль сповіщень SQL Server Agent';
+
+EXECUTE msdb.dbo.sysmail_add_profileaccount_sp
+    @profile_name = N'DBA Alerts Profile',
+    @account_name = N'SQLAlertsAccount',
+    @sequence_number = 1;
+
+EXECUTE msdb.dbo.sysmail_add_principalprofile_sp
+    @profile_name = N'DBA Alerts Profile',
+    @principal_name = N'public',
+    @is_default = 1;
+GO
+
+-- 3. Створити Operator та підвʼязати профіль пошти до SQL Server Agent (Fail-safe Operator)
+IF NOT EXISTS (SELECT 1 FROM msdb.dbo.sysoperators WHERE name = N'SQL Server Alerts')
+BEGIN
+    EXEC msdb.dbo.sp_add_operator
+        @name = N'SQL Server Alerts',
+        @enabled = 1,
+        @pager_days = 0,
+        @email_address = N'dba-team@company.com';
+END
+GO
+
+EXEC msdb.dbo.sp_set_sqlagent_properties
+    @email_save_in_sent_folder = 1,
+    @databasemail_profile = N'DBA Alerts Profile';
+
+-- Встановлення Fail-safe Operator (еквівалент SSMS → SQL Server Agent → Properties → Alert System)
+EXEC master.dbo.sp_MSsetalertinfo
+    @failsafeoperator = N'SQL Server Alerts',
+    @notificationmethod = 1; -- 1 = Email
+GO
+
+-- 4. Перевірка доставки тестового листа (потім обовʼязково перезапустіть службу SQL Server Agent!)
+EXEC msdb.dbo.sp_send_dbmail
+    @profile_name = N'DBA Alerts Profile',
+    @recipients = N'dba-team@company.com',
+    @subject = N'SQL Server DBMail Test',
+    @body = N'Тестовий лист: Database Mail працює.';
+GO
+```
+
+*(Важливо: після привʼязки `@databasemail_profile` до SQL Server Agent у SSMS → Properties → Alert System або скриптом обовʼязково **перезапустіть службу SQL Server Agent**, інакше алерти не зможуть надсилати листи.)*
+
+</TabItem>
+<TabItem label="2. Алерти 823/824/825/832 і Severity 16–25">
+
+Критичні номери помилок підсистеми I/O та памʼяті, на які обовʼязково потрібне миттєве реагування:
+- **`823`** — апаратна помилка читання/запису ОС (I/O error).
+- **`824`** — логічне пошкодження сторінки (поганий `CHECKSUM` / torn page).
+- **`825`** — *Read-Retry Required* (читання вдалося з повторної спроби — ранній провісник відмови диска/СХД).
+- **`832`** — сторінка в Buffer Pool змінена ззовні (підозра на пошкодження ECC RAM або драйвера).
+- **Severity `19–25`** — критичні та фатальні помилки движка, ресурсів, цілісності таблиць/БД та обладнання (рекомендується без винятків).
+- **Severity `16–18`** *(опційно)* — помилки запитів/прав/блокувань; на жвавих базах 1С здатні давати шум, тому ставляться із `@delay_between_responses = 300` (5 хв) або окремо.
+
+```sql
+USE [msdb];
+GO
+
+DECLARE @operator SYSNAME = N'SQL Server Alerts';
+
+-- 1. Конкретні I/O та memory-corruption помилки: 823, 824, 825, 832
+DECLARE @err INT;
+DECLARE @errName SYSNAME;
+DECLARE err_cursor CURSOR LOCAL FAST_FORWARD FOR
+    SELECT v.err_id, v.err_name
+    FROM (VALUES
+        (823, N'Error 823 - OS I/O Error'),
+        (824, N'Error 824 - Logical Consistency I/O Error'),
+        (825, N'Error 825 - Read-Retry Required (Disk Warning)'),
+        (832, N'Error 832 - Page Changed Outside Buffer Pool')
+    ) AS v(err_id, err_name);
+
+OPEN err_cursor;
+FETCH NEXT FROM err_cursor INTO @err, @errName;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM msdb.dbo.sysalerts WHERE message_id = @err OR name = @errName)
+    BEGIN
+        EXEC msdb.dbo.sp_add_alert
+            @name = @errName,
+            @message_id = @err,
+            @severity = 0,
+            @enabled = 1,
+            @delay_between_responses = 60,
+            @include_event_description_in = 1;
+
+        EXEC msdb.dbo.sp_add_notification
+            @alert_name = @errName,
+            @operator_name = @operator,
+            @notification_method = 1;
+    END
+    FETCH NEXT FROM err_cursor INTO @err, @errName;
+END
+CLOSE err_cursor;
+DEALLOCATE err_cursor;
+
+-- 2. Системні алерти за Severity: замініть @sev = 19 на 16, якщо контролюєте також severity 16–18
+DECLARE @sev INT = 19;
+WHILE @sev <= 25
+BEGIN
+    DECLARE @sevName SYSNAME = N'Severity ' + CAST(@sev AS NVARCHAR(2)) + N' Error';
+    IF NOT EXISTS (SELECT 1 FROM msdb.dbo.sysalerts WHERE (severity = @sev AND message_id = 0) OR name = @sevName)
+    BEGIN
+        EXEC msdb.dbo.sp_add_alert
+            @name = @sevName,
+            @message_id = 0,
+            @severity = @sev,
+            @enabled = 1,
+            @delay_between_responses = 60,
+            @include_event_description_in = 1;
+
+        EXEC msdb.dbo.sp_add_notification
+            @alert_name = @sevName,
+            @operator_name = @operator,
+            @notification_method = 1;
+    END
+    SET @sev = @sev + 1;
+END
+GO
+```
+
+Також у всіх завданнях **Ola Hallengren / Maintenance Plans / Backups** відкрийте властивості Job → **Notifications** → увімкніть **Email: `SQL Server Alerts` → When the job fails**.
+
+</TabItem>
+<TabItem label="3. Перевірка при аудиті (Dead Man's Switch)">
+
+```sql
+-- 1. Чи увімкнено Database Mail XPs і чи немає завислих/помилкових листів за 7 днів
+SELECT name, value_in_use
+FROM sys.configurations
+WHERE name = N'Database Mail XPs';
+
+SELECT TOP (20) mailitem_id, recipients, subject, sent_status, sent_date
+FROM msdb.dbo.sysmail_allitems
+WHERE sent_date >= DATEADD(DAY, -7, GETDATE())
+ORDER BY mailitem_id DESC;
+
+SELECT TOP (20) log_date, event_type, description
+FROM msdb.dbo.sysmail_event_log
+ORDER BY log_id DESC;
+
+-- 2. Які системні алерти реально увімкнені та чи привʼязані до них оператори
+SELECT a.name, a.severity, a.message_id, a.enabled,
+       o.name AS operator_name, a.last_occurrence_date, a.occurrence_count
+FROM msdb.dbo.sysalerts AS a
+LEFT JOIN msdb.dbo.sysnotifications AS n ON a.id = n.alert_id
+LEFT JOIN msdb.dbo.sysoperators AS o ON n.operator_id = o.id
+ORDER BY a.severity, a.message_id;
+```
+
+</TabItem>
+</Tabs>
+
+## 8. Модель відновлення (`FULL`/`SIMPLE`), VLF, бекапи та регламенти
+
 - **Обслуговування індексів, статистики та `CHECKDB`**: стандарт індустрії — [Ola Hallengren SQL Server Maintenance Solution](https://ola.hallengren.com/sql-server-index-and-statistics-maintenance.html).
   - Для великих ІБ застосовуйте трьохрівневий графік: **щотижневий `FULL` + щоденний `DIFF` + частий `T-Log`** (згідно цільового RPO), а не щоденний `FULL` у коротке вікно.
   - Якщо при інциденті виконувався позаплановий перерахунок статистики (`UPDATE STATISTICS ... WITH FULLSCAN`), для скидання застарілих планів використовуйте точкове `DBCC FREEPROCCACHE(<plan_handle>);` або очищення кеша конкретної БД (`ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;`) замість глобального `DBCC FREEPROCCACHE`.
@@ -179,7 +362,7 @@ FROM tempdb.sys.dm_db_file_space_usage;
   ></iframe>
 </div>
 
-## 8. Довідник вбудованих ролей безпеки
+## 9. Довідник вбудованих ролей безпеки
 
 Перевірте, щоб сервісні й прикладні логіни не мали зайвих привілеїв (`sysadmin`, `db_owner` там, де достатньо `db_datareader` / `db_datawriter`).
 
@@ -217,7 +400,7 @@ FROM tempdb.sys.dm_db_file_space_usage;
 
 </details>
 
-## 9. Тестування підсистеми зберігання (`DiskSpd`)
+## 10. Тестування підсистеми зберігання (`DiskSpd`)
 
 Для заміру реальних IOPS та latency дисків до вводу в продакшен використовуйте [Microsoft DiskSpd](https://github.com/microsoft/diskspd) (OLTP-профіль 8 КБ, 75% читання / 25% запис):
 
