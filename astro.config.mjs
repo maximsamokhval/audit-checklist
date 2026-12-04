@@ -64,6 +64,7 @@ export default defineConfig({
 					label: '1С:Предприятие',
 					items: [
 						{ label: 'Кластер и службы', slug: 'platform-1c/cluster-and-services' },
+						{ label: 'Код, запросы и RLS', slug: 'platform-1c/code-and-query-audit' },
 						{ label: 'Безопасность и эксплуатация', slug: 'platform-1c/security-and-ops' },
 					],
 				},

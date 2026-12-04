@@ -279,3 +279,33 @@ sudo chown -R usr1cv8:grp1cv8 /var/log/1c/techlog
    </log>
 </config>
 ```
+
+### Сбор аварийных дампов (`<dump>`)
+
+В Windows (для диагностики падений `rphost`/`ragent`) включите создание минидампов в **отдельный от текстовых логов ТЖ** каталог (чтобы глубина `history` и скрипты разбора не конфликтовали с бинарными `.dmp`-файлами):
+
+```xml
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <dump create="true" location="C:\Dumps" type="0" prntscrn="false" />
+   <!-- type="0" — минимальный дамп, type="3" — полный дамп памяти (требует места >= RAM процесса) -->
+</config>
+```
+
+*(На серверах **Linux** директива `<dump>` из `logcfg.xml` не используется для дампов Windows-формата — для перехвата сегфолтов настраивайте системные core dumps через `systemd-coredump` или `ulimit -c`. Подробнее о ручном снятии и группировке по `offset` — в разделе [Windows Server / ProcDump](/audit-checklist/os/windows/#9-снятие-и-группировка-аварийных-дампов-procdump).)*
+
+### Ловушка стека вызовов через `SDBL`
+
+Когда в продакшене недоступна отладка (`-debug`), целевой фильтр по уникальному текстовому маркеру внутри `SDBL` позволяет мгновенно поймать стек `Context` нужного редкого вызова без записи лишнего трафика. Подробный шаблон и код-ловушка для 1С приведены в [аудите кода и запросов](/audit-checklist/platform-1c/code-and-query-audit/#4-ловушка-стека-в-продакшене-без-отладчика-sdbl--тж).
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://v8.1c.ru/v8/tech-log">
+   <log location="C:\TechJournal\Trap" history="24">
+      <event>
+         <eq property="Name" value="SDBL" />
+         <like property="Sdbl" value="%АктивнаяТранзакцияЛовушка%" />
+      </event>
+      <property name="all" />
+   </log>
+</config>
+```
